@@ -1,0 +1,29 @@
+# srutils - common utilities of DIY 1978 Drums (srdrums) and srsynth
+# Copyright (c) 2026 Simone Pandolfi
+#
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+[workspace]
+resolver = "3"
+members = ["srui"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+# egui 0.37 (nice-plug-egui 0.6) needs Rust 1.95; nice-plug 0.4.2 1.88.
+rust-version = "1.95"
+publish = false
+authors = ["Simone Pandolfi"]
+repository = "https://github.com/simo-pandolfi/srutils"
+
+[workspace.dependencies]
+# The types of egui and nice-plug are part of the API of srui: every project
+# that imports srutils must resolve the same versions, hence the exact pins
+# (the ones of srdrums, plan 02).
+nice-plug = { version = "=0.4.2", default-features = false }
+nice-plug-egui = { version = "=0.6.0", default-features = false, features = ["opengl"] }
+egui = { version = "=0.37.0", features = ["default_fonts"] }
+# Oklch color recipes of srui (02/D24.1-B). 0.7.7, not 0.7.6: palette 0.7.6
+# does not compile with palette_derive 0.7.7, which Cargo picks for it (02/D28).
+# The default features (named colors from strings, approx) are not needed.
+palette = { version = "=0.7.7", default-features = false, features = ["std"] }

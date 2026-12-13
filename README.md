@@ -1,0 +1,40 @@
+# srutils
+
+Common utilities of [DIY 1978 Drums](https://github.com/simo-pandolfi/srdrums) and srsynth, imported by them at a
+git tag.
+
+| Crate | Contents |
+|---|---|
+| `srui` | egui UI for nice-plug plugins: Oklch themes (light and dark, from one accent hue), widget metrics and styles, a horizontal slider and a two-state switch for any parameter, every value written inside a host gesture. |
+
+Versions are pinned (nice-plug 0.4.2, nice-plug-egui 0.6.0, egui 0.37.0, Rust 1.95): the types of egui and nice-plug
+are part of the API, so a project that imports srutils must use the same versions.
+
+## Use
+
+```toml
+[workspace.dependencies]
+srui = { git = "https://github.com/simo-pandolfi/srutils.git", tag = "v0.1.0-dev.1" }
+```
+
+The repository is private: Cargo fetches it with the git command line (`[net] git-fetch-with-cli = true` in the
+importing project's `.cargo/config.toml`).
+
+## Verification
+
+```
+cargo test --workspace
+cargo run -p srui --example dump_colors
+```
+
+## License
+
+Licensed under either of
+
+- Apache License, Version 2.0 (`LICENSE-APACHE` or http://www.apache.org/licenses/LICENSE-2.0)
+- MIT license (`LICENSE-MIT` or http://opensource.org/licenses/MIT)
+
+at your option.
+
+Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in the work by you, as
+defined in the Apache-2.0 license, shall be dual licensed as above, without any additional terms or conditions.

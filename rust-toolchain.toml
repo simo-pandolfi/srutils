@@ -1,0 +1,5 @@
+# The compiler of this repository, for repeatable builds: 1.95, the minimum
+# of egui 0.37 (nice-plug-egui 0.6). rustup installs it on the first build in
+# this folder; other projects keep their own toolchain.
+[toolchain]
+channel = "1.95"
