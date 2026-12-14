@@ -1917,6 +1917,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "srparams"
+version = "0.1.0"
+dependencies = [
+ "nice-plug",
+]
+
+[[package]]
 name = "srui"
 version = "0.1.0"
 dependencies = [

@@ -21,6 +21,12 @@ Development tags are pre-release tags `v0.1.0-dev.N`.
 
 ### Added
 
+- `srparams` (plan 03, step 3): `ParamKey` (module, index, name) and its id convention (D27-C): `module.name` for a
+  single-instance module (index 0), `module[i].name` with `i` from 1 otherwise; `ParamKey::array_position` (index
+  minus one). `convention::check_ids` (convention, duplicates, 31-bit hash collisions, with a copy of nice-plug's
+  `hash_param_id`). `ParamTable` with dense `ParamRef`s. `ParamReader` and `ParamWriter` (D29-A: `begin`,
+  `set_normalized`, `end`, plus `set_once`). `nice::NiceParamTable`, the adapter over nice-plug's `param_map()` and
+  `ParamSetter`.
 - `srui`, moved without changes from the workspace of DIY 1978 Drums (srdrums, end of its plan 02): Oklch themes,
   light and dark, derived from one accent hue (`srui::egui::{color, theme}`); widget metrics and styles
   (`metrics`, `style`); horizontal slider and two-state switch for any nice-plug parameter (`slider`, `switch`),

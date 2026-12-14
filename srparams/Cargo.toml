@@ -1,0 +1,23 @@
+[package]
+name = "srparams"
+description = "Parameter keys (module, index, name), neutral read and write interfaces, nice-plug adapter"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+authors.workspace = true
+repository.workspace = true
+license = "MIT OR Apache-2.0"
+
+[features]
+default = ["nice-plug"]
+# The adapter over nice-plug's parameters and ParamSetter (srparams::nice).
+nice-plug = ["dep:nice-plug"]
+
+[dependencies]
+# "editor": the GuiContext and ParamSetter through which the host receives gestures.
+nice-plug = { workspace = true, optional = true, features = ["editor"] }
+
+[[test]]
+name = "nice"
+required-features = ["nice-plug"]
