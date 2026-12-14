@@ -5,29 +5,69 @@
 
 //! Light and dark themes.
 //!
-//! From srsynth `gui/theme.rs`. A theme has one accent hue; every slider color
-//! is derived from it through the theme's [`ColorRecipe`] (Oklch steps), so a
-//! different hue gives the same lightness and chroma. Only the parts used by
-//! the widgets of this crate are here: the recipe steps for knobs, segmented
-//! switches and disabled states, the module categories and the other panels of
-//! srsynth are left out until a widget needs them.
+//! From srsynth `gui/theme.rs`, with the same structure (03/D23-A): a [`Theme`]
+//! is the source of every color and shape value; it is turned into flat,
+//! copyable snapshots ([`SlotColors`](super::slot_colors::SlotColors),
+//! [`SlotLayout`](super::slot_layout::SlotLayout)) when it changes, and widgets
+//! read only those, through [`SlotStyle`](super::slot_style::SlotStyle).
+//!
+//! Slider, text and (later) knob colors depend on the widget's [`ThemeRole`]
+//! (03/D24-B): `Main` for ordinary parameters, `Modulation` for modulation
+//! amounts. Each role has one Oklch hue per theme; every slider color is
+//! derived from it through the theme's [`ColorRecipe`], so the two roles get
+//! the same lightness and chroma.
+//!
+//! Present: what the widgets of this crate use, plus slot frame, sub-section
+//! and header colors for the slot layout. The knob, single switch, segmented
+//! switch and LED themes come with their widgets. srsynth's top bar, profiler
+//! and mod matrix themes stay in srsynth.
 
-use ::egui::{Color32, Context, vec2};
+use ::egui::{Color32, Context, CornerRadius, Margin, vec2};
 
 use super::color::{oklch_adjust, oklch_color};
+
+const WIDGET_SPACING: f32 = 5.0;
+const WIDGET_GAP: f32 = 5.0;
+
+const SLOT_BORDER_WIDTH: f32 = 1.0;
+const SLOT_PADDING: Margin = Margin::symmetric(3, 3);
+const SLOT_MARGIN: Margin = Margin::same(2);
+const SLOT_ROUNDING: CornerRadius = CornerRadius::same(10);
+
+const SUB_SECTION_BORDER_WIDTH: f32 = 1.0;
+const SUB_SECTION_GROUP_GAP: f32 = 4.0;
+const SUB_SECTION_TITLE_FONT_SIZE: f32 = 14.0;
+const SUB_SECTION_ROUNDING: CornerRadius = CornerRadius::same(10);
 
 /// Text color of the dark theme.
 const DARK_TEXT_COLOR: Color32 = Color32::from_rgb(220, 225, 235);
 /// Text color of the light theme.
 const LIGHT_TEXT_COLOR: Color32 = Color32::from_rgb(50, 50, 70);
 
-/// Accent hue (Oklch degrees) of the dark theme: srsynth's audio modules.
-pub const DARK_ACCENT_HUE: f32 = 233.0;
-/// Accent hue (Oklch degrees) of the light theme: srsynth's audio modules.
-pub const LIGHT_ACCENT_HUE: f32 = 203.9;
+/// Hue (Oklch degrees) of the `Main` role, dark theme (srsynth audio modules).
+pub const DARK_MAIN_HUE: f32 = 233.0;
+/// Hue of the `Main` role, light theme.
+pub const LIGHT_MAIN_HUE: f32 = 203.9;
+/// Hue of the `Modulation` role, dark theme (srsynth mod patch).
+pub const DARK_MODULATION_HUE: f32 = 46.5;
+/// Hue of the `Modulation` role, light theme.
+pub const LIGHT_MODULATION_HUE: f32 = 55.0;
 
-/// Spacing between widgets (srsynth `WIDGET_SPACING`).
-const WIDGET_SPACING: f32 = 5.0;
+/// Label color of the `Modulation` role in the light theme.
+const LIGHT_MODULATION_TEXT_COLOR: Color32 = Color32::from_rgb(165, 75, 75);
+
+fn dark_main_base() -> Color32 {
+    DARK_RECIPE.base_color(DARK_MAIN_HUE)
+}
+fn light_main_base() -> Color32 {
+    LIGHT_RECIPE.base_color(LIGHT_MAIN_HUE)
+}
+fn dark_modulation_base() -> Color32 {
+    DARK_RECIPE.base_color(DARK_MODULATION_HUE)
+}
+fn light_modulation_base() -> Color32 {
+    LIGHT_RECIPE.base_color(LIGHT_MODULATION_HUE)
+}
 
 // ============================================================================
 // THEME KIND
@@ -50,6 +90,11 @@ impl ThemeKind {
         }
     }
 
+    /// Every theme, for a selector.
+    pub fn all() -> &'static [ThemeKind] {
+        &[ThemeKind::Dark, ThemeKind::Light]
+    }
+
     /// The other theme.
     pub fn toggled(self) -> Self {
         match self {
@@ -60,19 +105,532 @@ impl ThemeKind {
 }
 
 // ============================================================================
-// COLOR RECIPE
+// THEME ROLE
 // ============================================================================
 
-/// Oklch steps that derive every slider color from one accent hue.
+/// Color role of a widget (03/D24-B; srsynth `ThemeModuleCategory`).
 ///
-/// The accent (BASE) color is built from `base_l`, `base_c` and the hue
-/// ([`ColorRecipe::base_color`]). Each variant is a step from a source color
-/// through [`oklch_adjust`]: `*_dl` adds to the Oklch lightness, `*_ck`
-/// multiplies the chroma; the hue never changes. A light theme mirrors the dark
-/// one with the signs of the interaction steps inverted.
+/// Also the index of the per-role arrays ([`Theme::categories`],
+/// `SlotColors::categories`, `SlotStyle::widget_styles`): the discriminants
+/// are `0..COUNT` in declaration order, checked at compile time below. Not
+/// exhaustive: a role can be added without breaking the users of the crate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub enum ThemeRole {
+    /// Ordinary parameters (srsynth audio, control and effect modules).
+    #[default]
+    Main,
+    /// Modulation amounts (srsynth mod patch).
+    Modulation,
+}
+
+impl ThemeRole {
+    /// Number of roles: the length of every per-role array.
+    pub const COUNT: usize = 2;
+
+    /// Every role, in index order.
+    pub const ALL: [ThemeRole; Self::COUNT] = [ThemeRole::Main, ThemeRole::Modulation];
+
+    /// Index of the role in the per-role arrays.
+    pub const fn index(self) -> usize {
+        self as usize
+    }
+}
+
+// `ALL` lists the roles in discriminant order: `ALL[i].index() == i`.
+const _: () = {
+    let mut i = 0;
+    while i < ThemeRole::COUNT {
+        assert!(ThemeRole::ALL[i].index() == i);
+        i += 1;
+    }
+};
+
+// ============================================================================
+// COMPONENT THEMES
+// ============================================================================
+
+/// Text colors that do not depend on the role. Label and value colors are in
+/// [`CategoryTextTheme`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TextTheme {
+    /// Header layout item text.
+    pub header_color: Color32,
+    /// Text of a parameter not found (error).
+    pub error_text: Color32,
+}
+
+/// Two-state pill switch (srsynth `DoubleSwitchTheme`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DoubleSwitchTheme {
+    pub track_hover: Color32,
+    pub track_normal: Color32,
+    pub track_border: Color32,
+    /// Label of the selected state.
+    pub label_active: Color32,
+    /// Label of the other state.
+    pub label_inactive: Color32,
+    pub circle_fill: Color32,
+    pub circle_hover: Color32,
+    pub circle_inner: Color32,
+    /// Glow around the circle on hover (alpha in the bytes).
+    pub circle_glow: Color32,
+}
+
+/// Horizontal and vertical slider (srsynth `SliderTheme`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SliderTheme {
+    /// Center mark of a bipolar slider.
+    pub tick: Color32,
+    pub value_text: Color32,
+    /// Line over a disabled slider.
+    pub disabled_line: Color32,
+
+    pub fill_normal: Color32,
+    pub fill_dragged: Color32,
+    pub fill_disabled: Color32,
+    pub fill_disabled_dragged: Color32,
+
+    pub track_normal: Color32,
+    pub track_hover: Color32,
+    pub track_disabled: Color32,
+    pub track_disabled_hover: Color32,
+
+    pub handle_normal: Color32,
+    pub handle_hover: Color32,
+    pub handle_dragged: Color32,
+    pub handle_glow: Color32,
+    /// Drop shadow beneath the handle.
+    pub handle_shadow: Color32,
+    /// Border around the handle.
+    pub handle_border: Color32,
+    pub handle_line: Color32,
+    pub handle_line_dragged: Color32,
+}
+
+impl SliderTheme {
+    /// The colors of `base_color` through `recipe` (srsynth `SliderTheme::new`).
+    pub fn new(
+        base_color: Color32,
+        recipe: &ColorRecipe,
+        handle_glow: Color32,
+        handle_shadow: Color32,
+        tick: Color32,
+        value_text: Color32,
+        disabled_line: Color32,
+    ) -> Self {
+        let (fill_normal, fill_dragged) = fill_variants(base_color, recipe);
+        let (track_normal, track_hover) = track_variants(base_color, recipe);
+        let (track_disabled, track_disabled_hover) = track_grey(recipe);
+        let (fill_disabled, fill_disabled_dragged) = fill_grey(recipe);
+        let (handle_normal, handle_hover, handle_dragged) = handle_oklch(base_color, recipe);
+        let (handle_line, handle_line_dragged) = handle_line_variants(base_color, recipe);
+        Self {
+            tick,
+            value_text,
+            disabled_line,
+            fill_normal,
+            fill_dragged,
+            fill_disabled,
+            fill_disabled_dragged,
+            track_normal,
+            track_hover,
+            track_disabled,
+            track_disabled_hover,
+            handle_normal,
+            handle_hover,
+            handle_dragged,
+            handle_glow,
+            handle_shadow,
+            handle_border: Color32::from_gray(90),
+            handle_line,
+            handle_line_dragged,
+        }
+    }
+
+    fn dark_main() -> Self {
+        let base = dark_main_base();
+        Self::new(
+            base,
+            &DARK_RECIPE,
+            base,
+            Color32::from_rgba_unmultiplied(0, 0, 0, 90),
+            Color32::from_gray(100),
+            DARK_TEXT_COLOR,
+            Color32::from_rgb(180, 80, 80),
+        )
+    }
+
+    fn dark_modulation() -> Self {
+        let base = dark_modulation_base();
+        Self::new(
+            base,
+            &DARK_RECIPE,
+            base,
+            Color32::from_rgba_unmultiplied(0, 0, 0, 90),
+            Color32::from_rgb(160, 165, 185),
+            DARK_TEXT_COLOR,
+            Color32::from_rgb(180, 60, 60),
+        )
+    }
+
+    fn light_main() -> Self {
+        let base = light_main_base();
+        Self::new(
+            base,
+            &LIGHT_RECIPE,
+            base,
+            Color32::from_rgba_unmultiplied(100, 105, 120, 70),
+            Color32::from_rgb(160, 165, 185),
+            LIGHT_TEXT_COLOR,
+            Color32::from_rgb(180, 60, 60),
+        )
+    }
+
+    fn light_modulation() -> Self {
+        let base = light_modulation_base();
+        Self::new(
+            base,
+            &LIGHT_RECIPE,
+            base,
+            Color32::from_rgba_unmultiplied(100, 105, 120, 70),
+            Color32::from_rgb(160, 165, 185),
+            LIGHT_TEXT_COLOR,
+            Color32::from_rgb(180, 60, 60),
+        )
+    }
+}
+
+/// Text colors that depend on the role.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CategoryTextTheme {
+    /// Value text (numeric readout).
+    pub value_color: Color32,
+    /// Parameter label (slider and knob labels).
+    pub label_color: Color32,
+    /// Text of an enabled modulation readout.
+    pub enabled_color: Color32,
+    /// Text of a disabled modulation readout.
+    pub disabled_color: Color32,
+}
+
+/// Colors of every role-dependent widget kind for one role. The knob theme
+/// joins with the knob widget.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CategoryTheme {
+    pub slider: SliderTheme,
+    pub text: CategoryTextTheme,
+}
+
+/// A named sub-section frame inside a slot: thinner border, slightly
+/// different background and smaller title than the slot.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SubSectionTheme {
+    pub background: Color32,
+    pub border_color: Color32,
+    pub border_width: f32,
+    pub rounding: CornerRadius,
+    /// Between the frame border and its content.
+    pub inner_padding: Margin,
+    /// Vertical gap between consecutive groups within a slot.
+    pub group_gap: f32,
+    pub title_color: Color32,
+    pub title_font_size: f32,
+}
+
+/// A slot: frame, title bar, text, spacing.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SlotTheme {
+    pub background: Color32,
+    pub border: Color32,
+    pub border_width: f32,
+
+    pub text_primary: Color32,
+    pub text_secondary: Color32,
+
+    pub title: Color32,
+    pub title_border: Color32,
+    pub title_background: Color32,
+
+    pub slot_padding: Margin,
+    pub slot_margin: Margin,
+    pub slot_rounding: CornerRadius,
+}
+
+// ============================================================================
+// THEME
+// ============================================================================
+
+/// A complete theme.
+///
+/// Difference from srsynth: `kind` instead of `is_dark` (the editor's theme
+/// switch reads it); [`Theme::is_dark`] gives the boolean.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Theme {
+    pub kind: ThemeKind,
+
+    /// Window and panel background.
+    pub background: Color32,
+    pub accent: Color32,
+    pub accent_hover: Color32,
+
+    pub widget_spacing: f32,
+    pub widget_gap: f32,
+
+    pub slot: SlotTheme,
+    pub subsection: SubSectionTheme,
+    pub double_switch: DoubleSwitchTheme,
+    /// Slider and text colors, one entry per [`ThemeRole`] (see
+    /// [`Theme::category`]).
+    pub categories: [CategoryTheme; ThemeRole::COUNT],
+    /// Role-independent text colors (header, errors).
+    pub text: TextTheme,
+}
+
+impl Default for Theme {
+    fn default() -> Self {
+        Self::dark()
+    }
+}
+
+impl Theme {
+    /// Dark theme (analog synth inspired; srsynth `Theme::dark`).
+    pub fn dark() -> Self {
+        let main = CategoryTheme {
+            slider: SliderTheme::dark_main(),
+            text: CategoryTextTheme {
+                value_color: DARK_TEXT_COLOR,
+                label_color: Color32::LIGHT_GRAY,
+                enabled_color: DARK_TEXT_COLOR,
+                disabled_color: Color32::from_gray(100),
+            },
+        };
+        let modulation = CategoryTheme {
+            slider: SliderTheme::dark_modulation(),
+            text: CategoryTextTheme {
+                value_color: DARK_TEXT_COLOR,
+                label_color: DARK_TEXT_COLOR,
+                enabled_color: DARK_TEXT_COLOR,
+                disabled_color: Color32::from_gray(100),
+            },
+        };
+        let base = dark_main_base();
+        Self {
+            kind: ThemeKind::Dark,
+            background: Color32::from_rgb(15, 20, 30),
+            accent: Color32::from_rgb(70, 140, 255),
+            accent_hover: Color32::from_rgb(100, 170, 255),
+            widget_spacing: WIDGET_SPACING,
+            widget_gap: WIDGET_GAP,
+            text: TextTheme {
+                header_color: Color32::from_rgb(150, 160, 180),
+                error_text: Color32::from_rgb(230, 80, 80),
+            },
+            double_switch: DoubleSwitchTheme {
+                track_hover: Color32::from_gray(70),
+                track_normal: Color32::from_gray(60),
+                track_border: Color32::from_gray(100),
+                label_active: DARK_TEXT_COLOR,
+                label_inactive: Color32::from_gray(120),
+                circle_fill: base,
+                circle_hover: Color32::from_rgb(120, 170, 255),
+                circle_inner: Color32::from_rgb(80, 130, 235),
+                circle_glow: Color32::from_rgba_premultiplied(100, 150, 255, 40),
+            },
+            categories: categories_from(main, modulation),
+            slot: SlotTheme {
+                background: Color32::from_rgb(25, 30, 40),
+                border: Color32::from_rgb(60, 70, 90),
+                border_width: SLOT_BORDER_WIDTH,
+                title_background: Color32::from_rgb(208, 198, 173),
+                title_border: Color32::from_rgb(208, 198, 173),
+                title: Color32::from_rgb(25, 30, 40),
+                text_primary: DARK_TEXT_COLOR,
+                text_secondary: Color32::from_rgb(150, 160, 180),
+                slot_padding: SLOT_PADDING,
+                slot_margin: SLOT_MARGIN,
+                slot_rounding: SLOT_ROUNDING,
+            },
+            subsection: SubSectionTheme {
+                background: Color32::from_rgb(30, 36, 48),
+                border_color: Color32::from_rgb(208, 198, 173),
+                border_width: SUB_SECTION_BORDER_WIDTH,
+                rounding: SUB_SECTION_ROUNDING,
+                inner_padding: Margin {
+                    left: 4,
+                    right: 4,
+                    top: 8,
+                    bottom: 4,
+                },
+                group_gap: SUB_SECTION_GROUP_GAP,
+                title_color: Color32::from_rgb(130, 145, 170),
+                title_font_size: SUB_SECTION_TITLE_FONT_SIZE,
+            },
+        }
+    }
+
+    /// Light theme (srsynth `Theme::light`).
+    pub fn light() -> Self {
+        let main = CategoryTheme {
+            slider: SliderTheme::light_main(),
+            text: CategoryTextTheme {
+                value_color: LIGHT_TEXT_COLOR,
+                label_color: Color32::from_rgb(31, 41, 55),
+                enabled_color: LIGHT_TEXT_COLOR,
+                disabled_color: Color32::from_gray(100),
+            },
+        };
+        let modulation = CategoryTheme {
+            slider: SliderTheme::light_modulation(),
+            text: CategoryTextTheme {
+                value_color: LIGHT_TEXT_COLOR,
+                label_color: LIGHT_MODULATION_TEXT_COLOR,
+                enabled_color: LIGHT_MODULATION_TEXT_COLOR,
+                disabled_color: Color32::from_gray(100),
+            },
+        };
+        let base = light_main_base();
+        Self {
+            kind: ThemeKind::Light,
+            background: Color32::from_rgb(252, 245, 237),
+            accent: base,
+            accent_hover: Color32::from_rgb(70, 120, 220),
+            widget_spacing: WIDGET_SPACING,
+            widget_gap: WIDGET_GAP,
+            text: TextTheme {
+                header_color: Color32::from_rgb(80, 80, 90),
+                error_text: Color32::from_rgb(180, 30, 30),
+            },
+            double_switch: DoubleSwitchTheme {
+                track_hover: Color32::from_rgb(185, 190, 205),
+                track_normal: Color32::from_rgb(200, 200, 215),
+                track_border: Color32::from_rgb(160, 165, 180),
+                label_active: LIGHT_TEXT_COLOR,
+                label_inactive: Color32::from_rgb(160, 165, 180),
+                circle_fill: base,
+                circle_hover: Color32::from_rgb(70, 120, 220),
+                circle_inner: Color32::from_rgb(30, 80, 180),
+                circle_glow: Color32::from_rgba_premultiplied(50, 100, 200, 40),
+            },
+            categories: categories_from(main, modulation),
+            slot: SlotTheme {
+                background: Color32::from_rgb(252, 245, 237),
+                border: Color32::from_rgb(252, 245, 237),
+                border_width: SLOT_BORDER_WIDTH,
+                title_background: Color32::from_rgb(242, 220, 179),
+                title_border: Color32::from_rgb(242, 220, 179),
+                title: Color32::from_rgb(50, 50, 70),
+                text_primary: LIGHT_TEXT_COLOR,
+                text_secondary: Color32::from_rgb(80, 80, 90),
+                slot_padding: SLOT_PADDING,
+                slot_margin: SLOT_MARGIN,
+                slot_rounding: SLOT_ROUNDING,
+            },
+            subsection: SubSectionTheme {
+                background: Color32::from_rgb(200, 212, 188),
+                border_color: Color32::from_rgb(205, 197, 174),
+                border_width: SUB_SECTION_BORDER_WIDTH,
+                rounding: SUB_SECTION_ROUNDING,
+                inner_padding: Margin {
+                    left: 4,
+                    right: 4,
+                    top: 8,
+                    bottom: 4,
+                },
+                group_gap: SUB_SECTION_GROUP_GAP,
+                title_color: Color32::from_rgb(100, 105, 120),
+                title_font_size: SUB_SECTION_TITLE_FONT_SIZE,
+            },
+        }
+    }
+
+    /// The theme of `kind`.
+    pub fn from_kind(kind: ThemeKind) -> Self {
+        match kind {
+            ThemeKind::Dark => Self::dark(),
+            ThemeKind::Light => Self::light(),
+        }
+    }
+
+    /// The theme is a dark one.
+    pub fn is_dark(&self) -> bool {
+        self.kind == ThemeKind::Dark
+    }
+
+    /// Slider and text colors of a role.
+    pub fn category(&self, role: ThemeRole) -> &CategoryTheme {
+        &self.categories[role.index()]
+    }
+
+    /// Applies the theme to egui's own widgets and panels (srsynth
+    /// `Theme::apply`). Call it when the theme changes, not every frame.
+    pub fn apply(&self, ctx: &Context) {
+        let mut style = (*ctx.global_style()).clone();
+        let v = &mut style.visuals;
+
+        v.dark_mode = self.is_dark();
+        v.override_text_color = Some(self.slot.text_primary);
+        v.window_fill = self.background;
+        v.panel_fill = self.background;
+        v.extreme_bg_color = self.slot.background;
+
+        v.widgets.noninteractive.bg_fill = self.slot.background;
+        v.widgets.noninteractive.weak_bg_fill = self.slot.background;
+        v.widgets.noninteractive.fg_stroke.color = self.slot.text_secondary;
+
+        v.widgets.inactive.bg_fill = self.slot.background;
+        v.widgets.inactive.weak_bg_fill = self.slot.background;
+        v.widgets.inactive.fg_stroke.color = self.slot.text_primary;
+
+        v.widgets.hovered.bg_fill = self.accent_hover;
+        v.widgets.hovered.weak_bg_fill = self.accent_hover;
+        v.widgets.hovered.fg_stroke.color = self.slot.text_primary;
+
+        v.widgets.active.bg_fill = self.accent;
+        v.widgets.active.weak_bg_fill = self.accent;
+        v.widgets.active.fg_stroke.color = self.slot.text_primary;
+
+        v.selection.bg_fill = self.accent;
+        v.selection.stroke.color = self.accent;
+
+        style.spacing.item_spacing = vec2(self.widget_spacing, self.widget_spacing);
+        style.spacing.button_padding = vec2(8.0, 4.0);
+
+        ctx.set_global_style(style);
+    }
+}
+
+/// The per-role array of a theme. Exhaustive on purpose: a new role forces a
+/// decision here.
+fn categories_from(
+    main: CategoryTheme,
+    modulation: CategoryTheme,
+) -> [CategoryTheme; ThemeRole::COUNT] {
+    std::array::from_fn(|i| match ThemeRole::ALL[i] {
+        ThemeRole::Main => main,
+        ThemeRole::Modulation => modulation,
+    })
+}
+
+// ============================================================================
+// COLOR RECIPES
+// ============================================================================
+
+/// Oklch steps that derive every slider color from one role BASE color.
+///
+/// The BASE color is built from `base_l`, `base_c` and the role hue
+/// ([`ColorRecipe::base_color`]), so every role of a theme shares lightness
+/// and chroma and differs only in hue. Each variant is a step from a source
+/// color through [`oklch_adjust`]: `*_dl` adds to the Oklch lightness, `*_ck`
+/// multiplies the chroma; the hue never changes. Disabled variants are greys
+/// (`*_g`: fraction of white). A light theme mirrors the dark one with the
+/// signs of the interaction steps inverted.
+///
+/// The recipe steps of the knob border and of the segmented switch join with
+/// their widgets (srsynth `body_border_*`, `segment_*`).
 #[derive(Debug, Clone, Copy)]
 pub struct ColorRecipe {
-    /// BASE lightness and chroma, common to every hue of the theme.
+    /// BASE lightness and chroma, common to every role of the theme.
     base_l: f32,
     base_c: f32,
 
@@ -82,6 +640,9 @@ pub struct ColorRecipe {
     /// Fill, dragged: step from the normal fill.
     fill_dragged_dl: f32,
     fill_dragged_ck: f32,
+    /// Fill, disabled and disabled dragged: greys.
+    fill_disabled_g: f32,
+    fill_disabled_dragged_g: f32,
 
     /// Track, normal: step from BASE.
     track_dl: f32,
@@ -89,6 +650,9 @@ pub struct ColorRecipe {
     /// Track, hover: step from the normal track.
     track_hover_dl: f32,
     track_hover_ck: f32,
+    /// Track, disabled and disabled hover: greys.
+    track_disabled_g: f32,
+    track_disabled_hover_g: f32,
 
     /// Handle, hover and dragged: steps from BASE (the normal handle is BASE).
     handle_hover_dl: f32,
@@ -119,11 +683,15 @@ pub const DARK_RECIPE: ColorRecipe = ColorRecipe {
     fill_normal_ck: 1.169,
     fill_dragged_dl: 0.076,
     fill_dragged_ck: 0.669,
+    fill_disabled_g: 0.60,
+    fill_disabled_dragged_g: 0.80,
 
     track_dl: -0.38,
     track_ck: 0.501,
     track_hover_dl: 0.07,
     track_hover_ck: 1.208,
+    track_disabled_g: 0.30,
+    track_disabled_hover_g: 0.38,
 
     // Handle: lighter with interaction.
     handle_hover_dl: 0.05,
@@ -147,11 +715,15 @@ pub const LIGHT_RECIPE: ColorRecipe = ColorRecipe {
     fill_normal_ck: 0.972,
     fill_dragged_dl: -0.094,
     fill_dragged_ck: 0.838,
+    fill_disabled_g: 0.57,
+    fill_disabled_dragged_g: 0.42,
 
     track_dl: 0.175,
     track_ck: 0.528,
     track_hover_dl: -0.046,
     track_hover_ck: 1.211,
+    track_disabled_g: 0.85,
+    track_disabled_hover_g: 0.75,
 
     // Handle: darker with interaction.
     handle_hover_dl: -0.05,
@@ -173,6 +745,14 @@ fn fill_variants(base: Color32, recipe: &ColorRecipe) -> (Color32, Color32) {
     (normal, dragged)
 }
 
+/// `(disabled, disabled_dragged)` grey fill colors.
+fn fill_grey(recipe: &ColorRecipe) -> (Color32, Color32) {
+    (
+        Color32::from_gray((255.0 * recipe.fill_disabled_g) as u8),
+        Color32::from_gray((255.0 * recipe.fill_disabled_dragged_g) as u8),
+    )
+}
+
 /// `(normal, hover)` track colors.
 fn track_variants(base: Color32, recipe: &ColorRecipe) -> (Color32, Color32) {
     let normal = oklch_adjust(base, recipe.track_dl, recipe.track_ck);
@@ -180,8 +760,16 @@ fn track_variants(base: Color32, recipe: &ColorRecipe) -> (Color32, Color32) {
     (normal, hover)
 }
 
+/// `(disabled, disabled_hover)` grey track colors.
+fn track_grey(recipe: &ColorRecipe) -> (Color32, Color32) {
+    (
+        Color32::from_gray((255.0 * recipe.track_disabled_g) as u8),
+        Color32::from_gray((255.0 * recipe.track_disabled_hover_g) as u8),
+    )
+}
+
 /// `(normal, hover, dragged)` handle colors: the normal handle is BASE.
-fn handle_variants(base: Color32, recipe: &ColorRecipe) -> (Color32, Color32, Color32) {
+fn handle_oklch(base: Color32, recipe: &ColorRecipe) -> (Color32, Color32, Color32) {
     (
         base,
         oklch_adjust(base, recipe.handle_hover_dl, recipe.handle_hover_ck),
@@ -201,245 +789,19 @@ fn handle_line_variants(base: Color32, recipe: &ColorRecipe) -> (Color32, Color3
     )
 }
 
-// ============================================================================
-// WIDGET COLORS
-// ============================================================================
-
-/// Slider colors.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct SliderColors {
-    /// Dark theme: the fill is drawn as a glow.
-    pub is_dark: bool,
-    pub track_normal: Color32,
-    pub track_hover: Color32,
-    pub fill_normal: Color32,
-    pub fill_dragged: Color32,
-    /// Center mark of a bipolar slider.
-    pub tick: Color32,
-    pub handle_normal: Color32,
-    pub handle_hover: Color32,
-    pub handle_dragged: Color32,
-    pub handle_glow: Color32,
-    pub handle_line: Color32,
-    pub handle_line_dragged: Color32,
-    /// Drop shadow beneath the handle.
-    pub handle_shadow: Color32,
-    /// Border around the handle.
-    pub handle_border: Color32,
-    pub value_text: Color32,
-}
-
-impl SliderColors {
-    /// The colors of `base` through `recipe` (srsynth `SliderTheme::new`).
-    pub fn new(
-        base: Color32,
-        recipe: &ColorRecipe,
-        is_dark: bool,
-        handle_shadow: Color32,
-        tick: Color32,
-        value_text: Color32,
-    ) -> Self {
-        let (fill_normal, fill_dragged) = fill_variants(base, recipe);
-        let (track_normal, track_hover) = track_variants(base, recipe);
-        let (handle_normal, handle_hover, handle_dragged) = handle_variants(base, recipe);
-        let (handle_line, handle_line_dragged) = handle_line_variants(base, recipe);
-        Self {
-            is_dark,
-            track_normal,
-            track_hover,
-            fill_normal,
-            fill_dragged,
-            tick,
-            handle_normal,
-            handle_hover,
-            handle_dragged,
-            handle_glow: base,
-            handle_line,
-            handle_line_dragged,
-            handle_shadow,
-            handle_border: Color32::from_gray(90),
-            value_text,
-        }
-    }
-}
-
-/// Two-state pill switch colors (srsynth `DoubleSwitchTheme`).
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct DoubleSwitchColors {
-    pub track_hover: Color32,
-    pub track_normal: Color32,
-    pub track_border: Color32,
-    /// Label of the selected state.
-    pub label_active: Color32,
-    /// Label of the other state.
-    pub label_inactive: Color32,
-    pub circle_fill: Color32,
-    pub circle_hover: Color32,
-    pub circle_inner: Color32,
-    /// Glow around the circle on hover (alpha in the bytes).
-    pub circle_glow: Color32,
-}
-
-// ============================================================================
-// THEME
-// ============================================================================
-
-/// A complete theme: egui visuals and widget colors.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Theme {
-    pub kind: ThemeKind,
-    /// Window and panel background.
-    pub background: Color32,
-    /// Background of text fields and inactive egui widgets.
-    pub surface: Color32,
-    pub accent: Color32,
-    pub accent_hover: Color32,
-    pub text_primary: Color32,
-    pub text_secondary: Color32,
-    /// Parameter label color.
-    pub label: Color32,
-    pub slider: SliderColors,
-    pub double_switch: DoubleSwitchColors,
-}
-
-impl Default for Theme {
-    fn default() -> Self {
-        Self::dark()
-    }
-}
-
-impl Theme {
-    /// The theme of `kind`.
-    pub fn from_kind(kind: ThemeKind) -> Self {
-        match kind {
-            ThemeKind::Dark => Self::dark(),
-            ThemeKind::Light => Self::light(),
-        }
-    }
-
-    /// Dark theme (srsynth `Theme::dark`, audio palette).
-    pub fn dark() -> Self {
-        let base = DARK_RECIPE.base_color(DARK_ACCENT_HUE);
-        Self {
-            kind: ThemeKind::Dark,
-            background: Color32::from_rgb(15, 20, 30),
-            surface: Color32::from_rgb(25, 30, 40),
-            accent: Color32::from_rgb(70, 140, 255),
-            accent_hover: Color32::from_rgb(100, 170, 255),
-            text_primary: DARK_TEXT_COLOR,
-            text_secondary: Color32::from_rgb(150, 160, 180),
-            label: Color32::LIGHT_GRAY,
-            slider: SliderColors::new(
-                base,
-                &DARK_RECIPE,
-                true,
-                Color32::from_rgba_unmultiplied(0, 0, 0, 90),
-                Color32::from_gray(100),
-                DARK_TEXT_COLOR,
-            ),
-            double_switch: DoubleSwitchColors {
-                track_hover: Color32::from_gray(70),
-                track_normal: Color32::from_gray(60),
-                track_border: Color32::from_gray(100),
-                label_active: DARK_TEXT_COLOR,
-                label_inactive: Color32::from_gray(120),
-                circle_fill: base,
-                circle_hover: Color32::from_rgb(120, 170, 255),
-                circle_inner: Color32::from_rgb(80, 130, 235),
-                circle_glow: Color32::from_rgba_premultiplied(100, 150, 255, 40),
-            },
-        }
-    }
-
-    /// Light theme (srsynth `Theme::light`, audio palette).
-    pub fn light() -> Self {
-        let base = LIGHT_RECIPE.base_color(LIGHT_ACCENT_HUE);
-        Self {
-            kind: ThemeKind::Light,
-            background: Color32::from_rgb(252, 245, 237),
-            surface: Color32::from_rgb(252, 245, 237),
-            accent: base,
-            accent_hover: Color32::from_rgb(70, 120, 220),
-            text_primary: LIGHT_TEXT_COLOR,
-            text_secondary: Color32::from_rgb(80, 80, 90),
-            label: Color32::from_rgb(31, 41, 55),
-            slider: SliderColors::new(
-                base,
-                &LIGHT_RECIPE,
-                false,
-                Color32::from_rgba_unmultiplied(100, 105, 120, 70),
-                Color32::from_rgb(160, 165, 185),
-                LIGHT_TEXT_COLOR,
-            ),
-            double_switch: DoubleSwitchColors {
-                track_hover: Color32::from_rgb(185, 190, 205),
-                track_normal: Color32::from_rgb(200, 200, 215),
-                track_border: Color32::from_rgb(160, 165, 180),
-                label_active: LIGHT_TEXT_COLOR,
-                label_inactive: Color32::from_rgb(160, 165, 180),
-                circle_fill: base,
-                circle_hover: Color32::from_rgb(70, 120, 220),
-                circle_inner: Color32::from_rgb(30, 80, 180),
-                circle_glow: Color32::from_rgba_premultiplied(50, 100, 200, 40),
-            },
-        }
-    }
-
-    /// Applies the theme to egui's own widgets and panels (srsynth
-    /// `Theme::apply`). Call it when the theme changes, not every frame.
-    pub fn apply(&self, ctx: &Context) {
-        let mut style = (*ctx.global_style()).clone();
-        let v = &mut style.visuals;
-
-        v.dark_mode = self.kind == ThemeKind::Dark;
-        v.override_text_color = Some(self.text_primary);
-        v.window_fill = self.background;
-        v.panel_fill = self.background;
-        v.extreme_bg_color = self.surface;
-
-        v.widgets.noninteractive.bg_fill = self.surface;
-        v.widgets.noninteractive.weak_bg_fill = self.surface;
-        v.widgets.noninteractive.fg_stroke.color = self.text_secondary;
-
-        v.widgets.inactive.bg_fill = self.surface;
-        v.widgets.inactive.weak_bg_fill = self.surface;
-        v.widgets.inactive.fg_stroke.color = self.text_primary;
-
-        v.widgets.hovered.bg_fill = self.accent_hover;
-        v.widgets.hovered.weak_bg_fill = self.accent_hover;
-        v.widgets.hovered.fg_stroke.color = self.text_primary;
-
-        v.widgets.active.bg_fill = self.accent;
-        v.widgets.active.weak_bg_fill = self.accent;
-        v.widgets.active.fg_stroke.color = self.text_primary;
-
-        v.selection.bg_fill = self.accent;
-        v.selection.stroke.color = self.accent;
-
-        style.spacing.item_spacing = vec2(WIDGET_SPACING, WIDGET_SPACING);
-        style.spacing.button_padding = vec2(8.0, 4.0);
-
-        ctx.set_global_style(style);
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::egui::color::oklch_components;
 
-    /// Modpatch hues of srsynth: a second hue to check the recipes on.
-    const DARK_MODPATCH_HUE: f32 = 46.5;
-    const LIGHT_MODPATCH_HUE: f32 = 55.0;
-
     /// Largest accepted difference of Oklch lightness or chroma between two
-    /// hues; 8-bit rounding alone accounts for about 0.004.
+    /// roles; 8-bit rounding alone accounts for about 0.004.
     const TOLERANCE: f32 = 0.01;
 
     fn derived(base: Color32, recipe: &ColorRecipe) -> [(&'static str, Color32); 9] {
         let (fill_normal, fill_dragged) = fill_variants(base, recipe);
         let (track_normal, track_hover) = track_variants(base, recipe);
-        let (handle_normal, handle_hover, handle_dragged) = handle_variants(base, recipe);
+        let (handle_normal, handle_hover, handle_dragged) = handle_oklch(base, recipe);
         let (handle_line, handle_line_dragged) = handle_line_variants(base, recipe);
         [
             ("fill_normal", fill_normal),
@@ -472,21 +834,31 @@ mod tests {
     }
 
     #[test]
-    fn dark_recipe_is_uniform_across_hues() {
-        assert_uniform(&DARK_RECIPE, DARK_ACCENT_HUE, DARK_MODPATCH_HUE);
+    fn dark_recipe_is_uniform_across_roles() {
+        assert_uniform(&DARK_RECIPE, DARK_MAIN_HUE, DARK_MODULATION_HUE);
     }
 
     #[test]
-    fn light_recipe_is_uniform_across_hues() {
-        assert_uniform(&LIGHT_RECIPE, LIGHT_ACCENT_HUE, LIGHT_MODPATCH_HUE);
+    fn light_recipe_is_uniform_across_roles() {
+        assert_uniform(&LIGHT_RECIPE, LIGHT_MAIN_HUE, LIGHT_MODULATION_HUE);
     }
 
     #[test]
     fn kinds_build_their_own_theme() {
         assert_eq!(Theme::from_kind(ThemeKind::Dark).kind, ThemeKind::Dark);
         assert_eq!(Theme::from_kind(ThemeKind::Light).kind, ThemeKind::Light);
-        assert!(Theme::dark().slider.is_dark);
-        assert!(!Theme::light().slider.is_dark);
+        assert!(Theme::dark().is_dark());
+        assert!(!Theme::light().is_dark());
         assert_eq!(ThemeKind::Dark.toggled(), ThemeKind::Light);
+    }
+
+    #[test]
+    fn roles_have_their_own_palette() {
+        for theme in [Theme::dark(), Theme::light()] {
+            let main = theme.category(ThemeRole::Main);
+            let modulation = theme.category(ThemeRole::Modulation);
+            assert_ne!(main.slider.fill_normal, modulation.slider.fill_normal);
+            assert_eq!(main.slider.track_disabled, modulation.slider.track_disabled);
+        }
     }
 }

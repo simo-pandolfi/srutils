@@ -5,7 +5,7 @@ git tag.
 
 | Crate | Contents |
 |---|---|
-| `srui` | egui UI for nice-plug plugins: Oklch themes (light and dark, from one accent hue), widget metrics and styles, a horizontal slider and a two-state switch for any parameter, every value written inside a host gesture. |
+| `srui` | UI for nice-plug plugins, with the structure of srsynth's GUI: Oklch themes (light and dark, one hue per color role), slot colors, metrics and styles, a horizontal slider and a two-state switch for any parameter, every value written inside a host gesture. |
 
 Versions are pinned (nice-plug 0.4.2, nice-plug-egui 0.6.0, egui 0.37.0, Rust 1.95): the types of egui and nice-plug
 are part of the API, so a project that imports srutils must use the same versions.

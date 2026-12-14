@@ -3,15 +3,20 @@
 //
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! Prints the colors of the dark and light themes, to compare them between
-//! palette versions or with srsynth:
+//! Prints the color snapshots of the dark and light themes, to compare them
+//! between versions or with srsynth:
 //!
 //! ```text
 //! cargo run -p srui --example dump_colors
 //! ```
 
+use srui::egui::slot_colors::SlotColors;
 use srui::egui::theme::Theme;
 
 fn main() {
-    println!("{:#?}\n{:#?}", Theme::dark(), Theme::light());
+    println!(
+        "{:#?}\n{:#?}",
+        SlotColors::from_theme(&Theme::dark()),
+        SlotColors::from_theme(&Theme::light())
+    );
 }

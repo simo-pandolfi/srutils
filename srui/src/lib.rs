@@ -3,15 +3,15 @@
 //
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! Common UI for nice-plug plugins: a pre-study of the library shared by
-//! DIY 1978 Drums and srsynth (plan 02, D25-A).
+//! Common UI of DIY 1978 Drums and srsynth.
 //!
-//! Everything tied to egui lives under [`egui`] (02/D27-A), so that the
-//! framework-independent part that srsynth's own `srui` keeps under `ui::`
-//! can later join this crate without clashing paths.
+//! - [`ui`]: the part that does not depend on a toolkit (02/D27-A), shared by
+//!   the egui rendering and, later, by the terminal one.
+//! - [`egui`]: theme, styles and widgets for egui.
 //!
 //! The crate knows nothing of a particular plugin: widgets are written against
 //! nice-plug's [`Param`](nice_plug::params::Param) and
 //! [`ParamSetter`](nice_plug::prelude::ParamSetter) only (02/D3bis-A).
 
 pub mod egui;
+pub mod ui;

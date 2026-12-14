@@ -5,8 +5,9 @@
 
 //! Horizontal slider for any nice-plug parameter.
 //!
-//! Adapted from srsynth `gui/slider_widget.rs` (`render_slider_horizontal_core`).
-//! Left out: the vertical slider and the variant with an enable switch.
+//! Adapted from srsynth `gui/slider_widget.rs` (`render_slider_horizontal`,
+//! `render_slider_horizontal_core`). Not yet here: the vertical slider and the
+//! variant with an enable switch.
 //!
 //! Interaction:
 //! - drag: relative change, Shift fine, Ctrl coarse;
@@ -24,13 +25,15 @@
 //! Every write is inside a `begin_set_parameter` / `end_set_parameter` pair.
 
 use ::egui::{
-    Align2, Color32, CornerRadius, FontId, Id, Painter, Pos2, Rect, Response, Sense, Stroke,
+    Align, Align2, Color32, CornerRadius, FontId, Id, Painter, Pos2, Rect, Response, Sense, Stroke,
     StrokeKind, Ui, Vec2,
 };
 use nice_plug::params::Param;
 use nice_plug::prelude::ParamSetter;
 
-use super::style::SliderStyle;
+use super::label::{format_param_value, render_label_with_margin};
+use super::slot_style::SliderStyle;
+use crate::ui::{RenderableLabelMode, WidgetDimension};
 
 // ---- value text placement (srsynth) -----------------------------------------
 
@@ -71,31 +74,6 @@ fn set_if_changed<P: Param>(param: &P, setter: &ParamSetter, target: f32, curren
     if snapped != current {
         setter.set_parameter_normalized(param, snapped);
     }
-}
-
-/// Text of the parameter's value: [`Param::to_string`], with a leading number
-/// of more than 3 decimals rounded to 3 and its trailing zeros removed (srsynth
-/// `format_param_value`; a plain `FloatParam` prints a raw `f32` such as
-/// `0.38000003`).
-pub fn format_param_value<P: Param>(param: &P) -> String {
-    let value_str = param.to_string();
-    let parts: Vec<&str> = value_str.splitn(2, ' ').collect();
-    if let Some(number_str) = parts.first() {
-        let decimals = number_str.split_once('.').map_or(0, |(_, d)| d.len());
-        if decimals <= 3 {
-            return value_str;
-        }
-        if let Ok(value) = number_str.parse::<f32>() {
-            let formatted = format!("{value:.3}");
-            let trimmed = formatted.trim_end_matches('0').trim_end_matches('.');
-            return if parts.len() > 1 {
-                format!("{trimmed} {}", parts[1])
-            } else {
-                trimmed.to_string()
-            };
-        }
-    }
-    value_str
 }
 
 // ---- drawing (srsynth) --------------------------------------------------------
@@ -230,11 +208,53 @@ fn draw_fill_glow(
 
 // ---- widget -----------------------------------------------------------------
 
-/// Horizontal slider of `param`, `width` points wide.
+/// Horizontal slider of `param` with its label (srsynth
+/// `render_slider_horizontal`): `[margin][label][slider][margin]`.
 ///
-/// `bipolar`: the fill starts at the default value instead of the left end.
-/// Returns the interaction response.
-pub fn slider_horizontal<P: Param>(
+/// - `label_mode`: [`RenderableLabelMode::Left`] draws `label` in the label
+///   column of `style.text_metrics`; any other mode draws no label (the
+///   caller's, as for a knob above or below).
+/// - `is_bipolar`: the fill starts at the default value instead of the left
+///   end.
+/// - `slider_width`: width of the slider alone, without label and margins.
+///
+/// Returns the slider's interaction response.
+#[allow(clippy::too_many_arguments)]
+pub fn render_slider_horizontal<P: Param>(
+    ui: &mut Ui,
+    label: &str,
+    param: &P,
+    setter: &ParamSetter,
+    dimension: WidgetDimension,
+    is_bipolar: bool,
+    label_mode: RenderableLabelMode,
+    slider_width: f32,
+    style: &SliderStyle,
+) -> Response {
+    ui.horizontal(|ui| {
+        if label_mode == RenderableLabelMode::Left {
+            render_label_with_margin(
+                ui,
+                label,
+                Align::LEFT,
+                style.left_margin,
+                style.text_metrics.label_width,
+                &style.text_metrics,
+                dimension,
+                style.label_color,
+            );
+        }
+        let response =
+            render_slider_horizontal_core(ui, param, setter, style, slider_width, is_bipolar);
+        ui.add_space(style.right_margin);
+        response
+    })
+    .inner
+}
+
+/// The slider alone, `width` points wide (srsynth
+/// `render_slider_horizontal_core`).
+pub fn render_slider_horizontal_core<P: Param>(
     ui: &mut Ui,
     param: &P,
     setter: &ParamSetter,

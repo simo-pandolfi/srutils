@@ -19,13 +19,44 @@ use egui::{Event, Modifiers, PointerButton, Pos2, RawInput, Rect, Ui, vec2};
 use nice_plug::context::gui::{GuiContext, GuiContextInner};
 use nice_plug::prelude::*;
 use nice_plug_egui::widgets::ParamSlider;
-use srui::egui::slider::slider_horizontal;
-use srui::egui::style::WidgetStyles;
-use srui::egui::switch::param_switch;
-use srui::egui::theme::Theme;
+use srui::egui::slider::render_slider_horizontal;
+use srui::egui::slot_style::{SliderStyle, SlotStyle, SwitchStyle};
+use srui::egui::switch::render_switch_double;
+use srui::egui::theme::{Theme, ThemeRole};
+use srui::ui::{RenderableLabelMode, WidgetDimension};
 
 /// Slider width in the tests.
 const WIDTH: f32 = 200.0;
+
+/// Slider style of the `Main` role.
+fn slider_style(theme: &Theme) -> SliderStyle {
+    SlotStyle::from_theme(theme, 300.0)
+        .widgets(ThemeRole::Main)
+        .slider
+}
+
+/// Switch style of the `Main` role.
+fn switch_style(theme: &Theme) -> SwitchStyle {
+    SlotStyle::from_theme(theme, 300.0)
+        .widgets(ThemeRole::Main)
+        .switch
+}
+
+/// A slider with its label on the left, as in srsynth.
+fn slider<P: Param>(ui: &mut Ui, param: &P, setter: &ParamSetter, style: &SliderStyle) -> Rect {
+    render_slider_horizontal(
+        ui,
+        param.name(),
+        param,
+        setter,
+        WidgetDimension::Regular,
+        false,
+        RenderableLabelMode::Left,
+        WIDTH,
+        style,
+    )
+    .rect
+}
 
 #[derive(Debug, Clone, PartialEq)]
 enum Call {
@@ -176,11 +207,11 @@ fn srui_slider_keeps_every_value_inside_a_gesture() {
     let gui = GuiContext::new(recorder.clone());
     let setter = gui.param_setter();
     let (a, b) = (float_param("A"), float_param("B"));
-    let styles = WidgetStyles::new(&Theme::dark());
+    let style = slider_style(&Theme::dark());
 
     click_then_drag(|ui| {
-        let ra = slider_horizontal(ui, &a, &setter, &styles.slider, WIDTH, false).rect;
-        let rb = slider_horizontal(ui, &b, &setter, &styles.slider, WIDTH, false).rect;
+        let ra = slider(ui, &a, &setter, &style);
+        let rb = slider(ui, &b, &setter, &style);
         (ra, rb)
     });
 
@@ -224,12 +255,12 @@ fn srui_slider_moves_a_stepped_parameter_with_a_slow_drag() {
     // 32 positions, as the rhythm group: a step is 1/31 of the travel, about
     // 6.5 points on 200; the drag moves 1 point per frame.
     let group = IntParam::new("Group", 0, IntRange::Linear { min: 0, max: 31 });
-    let styles = WidgetStyles::new(&Theme::dark());
+    let style = slider_style(&Theme::dark());
 
     let mut d = Driver::new();
     let rect = Cell::new(Rect::NOTHING);
     let mut ui_fn = |ui: &mut Ui| {
-        rect.set(slider_horizontal(ui, &group, &setter, &styles.slider, WIDTH, false).rect);
+        rect.set(slider(ui, &group, &setter, &style));
     };
     d.frame(Vec::new(), &mut ui_fn);
     let r = rect.get();
@@ -256,12 +287,26 @@ fn srui_switch_toggles_inside_a_gesture() {
     let gui = GuiContext::new(recorder.clone());
     let setter = gui.param_setter();
     let on = BoolParam::new("Sequencer", false);
-    let styles = WidgetStyles::new(&Theme::light());
+    let style = switch_style(&Theme::light());
 
     let mut d = Driver::new();
     let rect = Cell::new(Rect::NOTHING);
     let mut ui_fn = |ui: &mut Ui| {
-        rect.set(param_switch(ui, &on, &setter, "Off", "On", WIDTH, &styles.switch).rect);
+        rect.set(
+            render_switch_double(
+                ui,
+                "Sequencer",
+                "Off",
+                "On",
+                WIDTH,
+                &on,
+                &setter,
+                &style,
+                WidgetDimension::Regular,
+                RenderableLabelMode::Left,
+            )
+            .rect,
+        );
     };
     d.frame(Vec::new(), &mut ui_fn);
     let p = rect.get().center();

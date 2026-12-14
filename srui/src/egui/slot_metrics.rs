@@ -1,0 +1,364 @@
+// srui - common UI for nice-plug plugins
+// Copyright (c) 2026 Simone Pandolfi
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! Fixed sizes of the widgets and of a slot, in logical points (srsynth
+//! `gui/slot_metrics.rs`).
+//!
+//! Most values are constants; the label, value and widget columns are
+//! proportional to the slot width ([`SlotMetrics::from_slot_width`]).
+//! `SlotMetrics` holds only `f32` and is `Copy`: building it every frame costs
+//! nothing.
+//!
+//! Present: the metrics of the widgets of this crate and of the slot frame.
+//! Knob, vertical slider, button and grid metrics come with their widgets and
+//! with the view and slot layout; srsynth's mod patch and mod matrix metrics
+//! stay in srsynth.
+
+use super::glow_coeff::{GLOW_ALPHA_WEIGHTS_6, N_GLOW_ALPHA_WEIGHTS};
+
+// ── Layout: margins and label ────────────────────────────────────────────────
+const LEFT_MARGIN: f32 = 1.0; // before the label
+const RIGHT_MARGIN: f32 = 1.0; // after the value
+const LABEL_HEIGHT: f32 = 18.0;
+const LABEL_PADDING: f32 = 2.0; // between the label and the widget
+const LABEL_FONT_SIZE: f32 = 12.0;
+const LABEL_FONT_SIZE_COMPACT: f32 = 10.0;
+
+// ── Single switch (button) ───────────────────────────────────────────────────
+const SWITCH_HEIGHT: f32 = 18.0;
+const SWITCH_HEIGHT_COMPACT: f32 = 14.0;
+const SWITCH_ITEM_SPACING: f32 = 1.0;
+const SWITCH_PARAM_GAP: f32 = 6.0;
+const SWITCH_BUTTON_MIN_W: f32 = 30.0;
+const SWITCH_CORNER_RADIUS: f32 = 4.0;
+const SWITCH_BORDER_WIDTH: f32 = 1.0;
+const SWITCH_BUTTON_FONT_SIZE: f32 = 14.0;
+const SWITCH_SEGMENT_FONT_SIZE: f32 = 10.0;
+const SWITCH_LABEL_FONT_SIZE_COMPACT: f32 = 10.0;
+const SWITCH_LED_SIZE: f32 = 12.0;
+const SWITCH_LED_RADIUS: f32 = 5.0;
+
+// ── Double switch (pill) ─────────────────────────────────────────────────────
+const TOGGLE_TRACK_PADDING: f32 = 3.0;
+const TOGGLE_TRACK_WIDTH: f32 = 30.0;
+const TOGGLE_TRACK_HEIGHT: f32 = 16.0;
+const TOGGLE_TRACK_WIDTH_COMPACT: f32 = 22.0;
+const TOGGLE_TRACK_HEIGHT_COMPACT: f32 = 12.0;
+const TOGGLE_TRACK_BORDER_WIDTH: f32 = 1.0;
+const TOGGLE_CIRCLE_MARGIN: f32 = 2.0;
+const TOGGLE_CIRCLE_RADIUS_MIN: f32 = 3.0;
+const TOGGLE_GLOW_RADIUS_OFFSET: f32 = 2.0;
+const TOGGLE_HIGHLIGHT_RADIUS_OFFSET: f32 = 2.0;
+const TOGGLE_CIRCLE_HIGHLIGHT_THRESHOLD: f32 = 4.0;
+
+// ── Horizontal slider ────────────────────────────────────────────────────────
+const HSLIDER_HEIGHT: f32 = 20.0;
+const HSLIDER_TRACK_HEIGHT: f32 = 9.0;
+const HSLIDER_TRACK_ROUNDING: u8 = 5;
+const HSLIDER_VALUE_FONT_SIZE: f32 = 8.0;
+const HSLIDER_GLOW_RADIUS_STEP: f32 = 0.8;
+const HSLIDER_HANDLE_W: f32 = 6.0;
+const HSLIDER_HANDLE_H: f32 = 17.0;
+const HSLIDER_HANDLE_ROUNDING: f32 = 2.0;
+const HSLIDER_HANDLE_GLOW_RADIUS_STEP: f32 = 0.7;
+const HSLIDER_HANDLE_SHADOW_OFFSET_Y: f32 = 2.0;
+const HSLIDER_HANDLE_SHADOW_EXPAND: f32 = 1.0;
+
+// ── Sliders ──────────────────────────────────────────────────────────────────
+const SLIDER_DRAG_MULTIPLIER_NORMAL: f32 = 1.0;
+const SLIDER_DRAG_MULTIPLIER_FINE: f32 = 0.25; // Shift held
+const SLIDER_DRAG_MULTIPLIER_COARSE: f32 = 2.0; // Ctrl held
+
+// ── Combo, compact layout ────────────────────────────────────────────────────
+const COMBO_FONT_SIZE: f32 = 12.0;
+/// Horizontal spacing between compact columns.
+pub const COMPACT_WIDGET_SPACING: f32 = 4.0;
+/// Width of the widest knob slot that can pair with compact widgets
+/// (srsynth `KNOB_SLOT_MEDIUM_W`).
+const COMPACT_REFERENCE_KNOB: f32 = 90.0;
+
+// ── Semantic spacing of a slot ───────────────────────────────────────────────
+const SLOT_TITLE_GAP: f32 = 4.0;
+const SLOT_TITLE_BAR_HEIGHT: f32 = 25.0;
+const SLOT_TITLE_FONT_SIZE: f32 = 12.0;
+const SUBSECTION_TITLE_GAP: f32 = 8.0;
+const SUBSECTION_TAIL_GAP: f32 = 4.0;
+const COMPACT_SIDE_WIDGET_GAP: f32 = 2.0;
+const EMPTY_LINE_HEIGHT: f32 = 8.0;
+const HEADER_POST_GAP: f32 = 4.0;
+const HEADER_FONT_SIZE: f32 = 14.0;
+const MISSING_PARAM_ROW_HEIGHT: f32 = 18.0;
+
+/// Label sizes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TextMetrics {
+    /// Label column width (proportional to the slot width).
+    pub label_width: f32,
+    /// Label column width in compact mode.
+    pub label_width_compact: f32,
+    /// Label width of self-labelling widgets (LED switch).
+    pub label_width_led_switch: f32,
+    pub label_height: f32,
+    /// Between the label and the widget.
+    pub label_padding: f32,
+    pub label_font_size: f32,
+    pub label_font_size_compact: f32,
+}
+
+/// Single switch (button), and the row height of every switch.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SingleSwitchMetrics {
+    pub height: f32,
+    pub height_compact: f32,
+    pub item_spacing: f32,
+    /// Between a switch and the "−" button of a parameter-with-switch row.
+    pub param_gap: f32,
+    pub button_min_width: f32,
+    pub corner_radius: f32,
+    pub border_width: f32,
+    pub button_font_size: f32,
+    pub segment_font_size: f32,
+    pub label_font_size_compact: f32,
+    pub led_size: f32,
+    pub led_radius: f32,
+}
+
+/// Two-state pill switch.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DoubleSwitchMetrics {
+    pub track_width: f32,
+    pub track_width_compact: f32,
+    /// Between the track and each value label.
+    pub track_padding: f32,
+    pub track_height: f32,
+    pub track_height_compact: f32,
+    pub track_border_width: f32,
+    pub circle_margin: f32,
+    pub circle_radius_min: f32,
+    pub glow_radius_offset: f32,
+    pub highlight_radius_offset: f32,
+    pub circle_highlight_threshold: f32,
+}
+
+/// Drag sensitivity and glow, common to the sliders.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SliderMetrics {
+    /// Normalized change per slider width of drag.
+    pub drag_multiplier_normal: f32,
+    /// With Shift held.
+    pub drag_multiplier_fine: f32,
+    /// With Ctrl (Command) held.
+    pub drag_multiplier_coarse: f32,
+    pub glow_alpha_weights: [f32; N_GLOW_ALPHA_WEIGHTS],
+}
+
+/// Horizontal slider.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct HSliderMetrics {
+    /// Total widget height.
+    pub height: f32,
+    pub track_height: f32,
+    pub travel_rounding: u8,
+    pub handle_w: f32,
+    pub handle_h: f32,
+    /// Value text font size (drawn on the track).
+    pub value_font_size: f32,
+    pub glow_radius_step: f32,
+    pub handle_rounding: f32,
+    pub handle_glow_radius_step: f32,
+    pub handle_shadow_offset_y: f32,
+    pub handle_shadow_expand: f32,
+}
+
+/// Sizes of a slot and of its widgets.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SlotMetrics {
+    pub slot_width: f32,
+    /// Before the label, aligning labels across widget kinds.
+    pub left_margin: f32,
+    pub right_margin: f32,
+    /// Sliders, combos, switches.
+    pub widget_width: f32,
+    pub widget_width_compact: f32,
+    /// Numeric value field.
+    pub value_width: f32,
+    pub compact_widget_spacing: f32,
+
+    pub text: TextMetrics,
+    pub switch: SingleSwitchMetrics,
+    pub toggle: DoubleSwitchMetrics,
+    pub slider: SliderMetrics,
+    pub hslider: HSliderMetrics,
+
+    pub combo_font_size: f32,
+
+    pub slot_title_gap: f32,
+    pub slot_title_bar_height: f32,
+    pub slot_title_font_size: f32,
+    pub subsection_title_gap: f32,
+    pub subsection_tail_gap: f32,
+    pub compact_side_widget_gap: f32,
+    pub empty_line_height: f32,
+    pub header_post_gap: f32,
+    pub header_font_size: f32,
+    pub missing_param_row_height: f32,
+}
+
+impl SlotMetrics {
+    const LABEL_WIDTH_FACTOR: f32 = 0.28;
+    const VALUE_WIDTH_FACTOR: f32 = 0.18;
+    const LABEL_COMPACT_FACTOR: f32 = 0.35;
+    /// Fraction of the compact label width for self-labelling widgets.
+    const LABEL_LED_SWITCH_FACTOR: f32 = 1.5;
+    const MIN_LABEL_WIDTH: f32 = 30.0;
+    const MAX_LABEL_WIDTH: f32 = 70.0;
+    const MIN_VALUE_WIDTH: f32 = 28.0;
+    const MAX_VALUE_WIDTH: f32 = 55.0;
+    const MIN_COMPACT_SLOT: f32 = 70.0;
+    const MAX_COMPACT_SLOT: f32 = 120.0;
+    /// Subtracted from the egui width of a slot: frame inner margin, scroll
+    /// gutters and other chrome that `available_width()` does not report.
+    pub const SLOT_FRAME_HORIZONTAL_INSET: f32 = 28.0;
+
+    /// The metrics of a slot `slot_width` points wide (its
+    /// `ui.available_width()` before the slot frame opens).
+    pub fn from_slot_width(slot_width: f32) -> Self {
+        let margins = LEFT_MARGIN + RIGHT_MARGIN + LABEL_PADDING;
+        let slot_w = slot_width - Self::SLOT_FRAME_HORIZONTAL_INSET;
+
+        let label_w =
+            (slot_w * Self::LABEL_WIDTH_FACTOR).clamp(Self::MIN_LABEL_WIDTH, Self::MAX_LABEL_WIDTH);
+        let value_w =
+            (slot_w * Self::VALUE_WIDTH_FACTOR).clamp(Self::MIN_VALUE_WIDTH, Self::MAX_VALUE_WIDTH);
+        let widget_w = (slot_w - label_w - margins).max(50.0);
+
+        let compact_slot_w = (slot_w - COMPACT_REFERENCE_KNOB - COMPACT_WIDGET_SPACING)
+            .clamp(Self::MIN_COMPACT_SLOT, Self::MAX_COMPACT_SLOT);
+        let label_compact_w = (compact_slot_w * Self::LABEL_COMPACT_FACTOR).clamp(20.0, 50.0);
+        let label_compact_w_inline = label_compact_w * Self::LABEL_LED_SWITCH_FACTOR;
+        let widget_compact_w = (compact_slot_w - label_compact_w - margins).clamp(35.0, 90.0);
+
+        Self {
+            slot_width: slot_w,
+            left_margin: LEFT_MARGIN,
+            right_margin: RIGHT_MARGIN,
+            widget_width: widget_w,
+            widget_width_compact: widget_compact_w,
+            value_width: value_w,
+            compact_widget_spacing: COMPACT_WIDGET_SPACING,
+            text: TextMetrics {
+                label_width: label_w,
+                label_width_compact: label_compact_w,
+                label_width_led_switch: label_compact_w_inline,
+                label_height: LABEL_HEIGHT,
+                label_padding: LABEL_PADDING,
+                label_font_size: LABEL_FONT_SIZE,
+                label_font_size_compact: LABEL_FONT_SIZE_COMPACT,
+            },
+            switch: SingleSwitchMetrics {
+                height: SWITCH_HEIGHT,
+                height_compact: SWITCH_HEIGHT_COMPACT,
+                item_spacing: SWITCH_ITEM_SPACING,
+                param_gap: SWITCH_PARAM_GAP,
+                button_min_width: SWITCH_BUTTON_MIN_W,
+                corner_radius: SWITCH_CORNER_RADIUS,
+                border_width: SWITCH_BORDER_WIDTH,
+                button_font_size: SWITCH_BUTTON_FONT_SIZE,
+                segment_font_size: SWITCH_SEGMENT_FONT_SIZE,
+                label_font_size_compact: SWITCH_LABEL_FONT_SIZE_COMPACT,
+                led_size: SWITCH_LED_SIZE,
+                led_radius: SWITCH_LED_RADIUS,
+            },
+            toggle: DoubleSwitchMetrics {
+                track_width: TOGGLE_TRACK_WIDTH,
+                track_width_compact: TOGGLE_TRACK_WIDTH_COMPACT,
+                track_padding: TOGGLE_TRACK_PADDING,
+                track_height: TOGGLE_TRACK_HEIGHT,
+                track_height_compact: TOGGLE_TRACK_HEIGHT_COMPACT,
+                track_border_width: TOGGLE_TRACK_BORDER_WIDTH,
+                circle_margin: TOGGLE_CIRCLE_MARGIN,
+                circle_radius_min: TOGGLE_CIRCLE_RADIUS_MIN,
+                glow_radius_offset: TOGGLE_GLOW_RADIUS_OFFSET,
+                highlight_radius_offset: TOGGLE_HIGHLIGHT_RADIUS_OFFSET,
+                circle_highlight_threshold: TOGGLE_CIRCLE_HIGHLIGHT_THRESHOLD,
+            },
+            slider: SliderMetrics {
+                drag_multiplier_normal: SLIDER_DRAG_MULTIPLIER_NORMAL,
+                drag_multiplier_fine: SLIDER_DRAG_MULTIPLIER_FINE,
+                drag_multiplier_coarse: SLIDER_DRAG_MULTIPLIER_COARSE,
+                glow_alpha_weights: GLOW_ALPHA_WEIGHTS_6,
+            },
+            hslider: HSliderMetrics {
+                height: HSLIDER_HEIGHT,
+                track_height: HSLIDER_TRACK_HEIGHT,
+                travel_rounding: HSLIDER_TRACK_ROUNDING,
+                handle_w: HSLIDER_HANDLE_W,
+                handle_h: HSLIDER_HANDLE_H,
+                handle_rounding: HSLIDER_HANDLE_ROUNDING,
+                value_font_size: HSLIDER_VALUE_FONT_SIZE,
+                glow_radius_step: HSLIDER_GLOW_RADIUS_STEP,
+                handle_glow_radius_step: HSLIDER_HANDLE_GLOW_RADIUS_STEP,
+                handle_shadow_offset_y: HSLIDER_HANDLE_SHADOW_OFFSET_Y,
+                handle_shadow_expand: HSLIDER_HANDLE_SHADOW_EXPAND,
+            },
+            combo_font_size: COMBO_FONT_SIZE,
+            slot_title_gap: SLOT_TITLE_GAP,
+            slot_title_bar_height: SLOT_TITLE_BAR_HEIGHT,
+            slot_title_font_size: SLOT_TITLE_FONT_SIZE,
+            subsection_title_gap: SUBSECTION_TITLE_GAP,
+            subsection_tail_gap: SUBSECTION_TAIL_GAP,
+            compact_side_widget_gap: COMPACT_SIDE_WIDGET_GAP,
+            empty_line_height: EMPTY_LINE_HEIGHT,
+            header_post_gap: HEADER_POST_GAP,
+            header_font_size: HEADER_FONT_SIZE,
+            missing_param_row_height: MISSING_PARAM_ROW_HEIGHT,
+        }
+    }
+
+    /// Widget width, standard or compact.
+    #[inline]
+    pub fn widget_w(&self, compact: bool) -> f32 {
+        if compact {
+            self.widget_width_compact
+        } else {
+            self.widget_width
+        }
+    }
+
+    /// Label width, standard or compact.
+    #[inline]
+    pub fn label_w(&self, compact: bool) -> f32 {
+        if compact {
+            self.text.label_width_compact
+        } else {
+            self.text.label_width
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn columns_are_proportional_and_clamped() {
+        // 200 points: 172 after the frame inset; label 28 % = 48.16.
+        let m = SlotMetrics::from_slot_width(200.0);
+        assert!(
+            (m.text.label_width - 48.16).abs() < 1e-3,
+            "{}",
+            m.text.label_width
+        );
+        assert!(
+            (m.widget_width - (172.0 - 48.16 - 4.0)).abs() < 1e-3,
+            "{}",
+            m.widget_width
+        );
+        // Very wide and very narrow slots hit the limits.
+        assert_eq!(SlotMetrics::from_slot_width(2000.0).text.label_width, 70.0);
+        assert_eq!(SlotMetrics::from_slot_width(60.0).text.label_width, 30.0);
+        assert_eq!(SlotMetrics::from_slot_width(60.0).widget_width, 50.0);
+    }
+}

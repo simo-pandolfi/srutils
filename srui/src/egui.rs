@@ -3,12 +3,20 @@
 //
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! egui widgets and theme.
+//! egui widgets and theme, with the structure of srsynth's GUI (03/D23-A):
+//!
+//! ```text
+//! Theme ──► SlotColors ─┐
+//!       ──► SlotLayout ─┼─► SlotStyle ──► SliderStyle, SwitchStyle (per ThemeRole) ──► widgets
+//! SlotMetrics ──────────┘
+//! ```
 //!
 //! - [`color`]: Oklch helpers (`palette`).
-//! - [`theme`]: light and dark themes, colors derived from one hue by a recipe.
-//! - [`metrics`]: fixed sizes of the widgets.
-//! - [`style`]: colors and sizes of each widget kind, built from a theme.
+//! - [`theme`]: light and dark themes, colors derived from one hue per role.
+//! - [`slot_colors`], [`slot_layout`], [`slot_metrics`]: flat snapshots of
+//!   the theme and fixed sizes.
+//! - [`slot_style`]: the style of each widget kind and role.
+//! - [`label`]: labels and value text.
 //! - [`slider`]: horizontal slider for any parameter.
 //! - [`switch`]: two-state pill switch, for a parameter or a plain `bool`.
 //!
@@ -17,8 +25,12 @@
 //! `end_set_parameter` pair.
 
 pub mod color;
-pub mod metrics;
+pub mod glow_coeff;
+pub mod label;
 pub mod slider;
-pub mod style;
+pub mod slot_colors;
+pub mod slot_layout;
+pub mod slot_metrics;
+pub mod slot_style;
 pub mod switch;
 pub mod theme;

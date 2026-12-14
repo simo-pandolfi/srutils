@@ -1,0 +1,201 @@
+// srui - common UI for nice-plug plugins
+// Copyright (c) 2026 Simone Pandolfi
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! Flat snapshot of the theme colors read by the widgets (srsynth
+//! `gui/slot_colors.rs`).
+//!
+//! [`SlotColors`] is built from the active [`Theme`] when the theme changes and
+//! stored inside [`SlotStyle`](super::slot_style::SlotStyle). A flat, `Copy`
+//! struct instead of references into the theme keeps the borrow checker
+//! quiet inside egui closures that also capture the editor.
+//!
+//! Present: the colors of the widgets of this crate and of the slot frame.
+//! The knob, single switch, segmented switch and LED colors come with their
+//! widgets; srsynth's profiler and mod matrix colors stay in srsynth.
+
+use ::egui::Color32;
+
+use super::theme::{CategoryTheme, Theme, ThemeRole};
+
+/// Role-independent text colors.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TextColors {
+    /// Header text.
+    pub header: Color32,
+    /// Missing parameters or lookup errors.
+    pub error_text: Color32,
+}
+
+/// Two-state pill switch (track and circle).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DoubleSwitchColors {
+    pub track_hover: Color32,
+    pub track_normal: Color32,
+    pub track_border: Color32,
+    pub label_active: Color32,
+    pub label_inactive: Color32,
+
+    pub circle_fill: Color32,
+    pub circle_hover: Color32,
+    pub circle_inner: Color32,
+    pub circle_glow: Color32,
+}
+
+/// Horizontal and vertical slider.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SliderColors {
+    /// Dark theme: the fill is drawn as a glow.
+    pub is_dark: bool,
+    pub track_normal: Color32,
+    pub track_hover: Color32,
+    pub track_disabled: Color32,
+    pub track_disabled_hover: Color32,
+    pub fill_normal: Color32,
+    pub fill_dragged: Color32,
+    pub fill_disabled: Color32,
+    pub fill_disabled_dragged: Color32,
+    pub tick: Color32,
+    pub handle_normal: Color32,
+    pub handle_hover: Color32,
+    pub handle_dragged: Color32,
+    pub handle_glow: Color32,
+    pub handle_line: Color32,
+    pub handle_line_dragged: Color32,
+    pub handle_shadow: Color32,
+    pub handle_border: Color32,
+    pub value_text: Color32,
+    pub disabled_line: Color32,
+}
+
+/// A titled sub-section block inside a slot.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SubsectionColors {
+    pub background: Color32,
+    pub border_color: Color32,
+    pub title_color: Color32,
+}
+
+/// A slot's own frame: body, border, title bar.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SlotFrameColors {
+    pub bg: Color32,
+    pub border: Color32,
+    pub title_bg: Color32,
+    pub title_bd: Color32,
+    pub title: Color32,
+}
+
+/// Slider and text colors of one [`ThemeRole`]. A widget reads the entry of
+/// its own role through [`SlotColors::category`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CategoryColors {
+    pub slider: SliderColors,
+    /// Parameter label (slider and knob labels).
+    pub label: Color32,
+    /// Value text.
+    pub value: Color32,
+    /// Enabled modulation readout.
+    pub enabled: Color32,
+    /// Disabled modulation readout.
+    pub disabled: Color32,
+}
+
+impl CategoryColors {
+    /// Flattens one role of the theme. `is_dark` comes from the theme: the
+    /// slider needs it to pick its glow style.
+    fn from_category_theme(c: &CategoryTheme, is_dark: bool) -> Self {
+        let s = &c.slider;
+        Self {
+            slider: SliderColors {
+                is_dark,
+                track_normal: s.track_normal,
+                track_hover: s.track_hover,
+                track_disabled: s.track_disabled,
+                track_disabled_hover: s.track_disabled_hover,
+                fill_normal: s.fill_normal,
+                fill_dragged: s.fill_dragged,
+                fill_disabled: s.fill_disabled,
+                fill_disabled_dragged: s.fill_disabled_dragged,
+                handle_normal: s.handle_normal,
+                handle_hover: s.handle_hover,
+                handle_dragged: s.handle_dragged,
+                handle_glow: s.handle_glow,
+                handle_line: s.handle_line,
+                handle_line_dragged: s.handle_line_dragged,
+                handle_shadow: s.handle_shadow,
+                handle_border: s.handle_border,
+                tick: s.tick,
+                value_text: s.value_text,
+                disabled_line: s.disabled_line,
+            },
+            label: c.text.label_color,
+            value: c.text.value_color,
+            enabled: c.text.enabled_color,
+            disabled: c.text.disabled_color,
+        }
+    }
+}
+
+/// Snapshot of the theme colors read by the widgets.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SlotColors {
+    /// Header and diagnostic text.
+    pub text: TextColors,
+    /// Slider and text colors, one entry per role (see [`SlotColors::category`]).
+    pub categories: [CategoryColors; ThemeRole::COUNT],
+    pub subsection: SubsectionColors,
+    pub frame: SlotFrameColors,
+    pub double_switch: DoubleSwitchColors,
+}
+
+impl Default for SlotColors {
+    fn default() -> Self {
+        Self::from_theme(&Theme::dark())
+    }
+}
+
+impl SlotColors {
+    /// Slider and text colors of a role.
+    pub fn category(&self, role: ThemeRole) -> &CategoryColors {
+        &self.categories[role.index()]
+    }
+
+    /// The snapshot of `t`.
+    pub fn from_theme(t: &Theme) -> Self {
+        let d = &t.double_switch;
+        Self {
+            text: TextColors {
+                header: t.text.header_color,
+                error_text: t.text.error_text,
+            },
+            double_switch: DoubleSwitchColors {
+                track_hover: d.track_hover,
+                track_normal: d.track_normal,
+                track_border: d.track_border,
+                label_active: d.label_active,
+                label_inactive: d.label_inactive,
+                circle_fill: d.circle_fill,
+                circle_hover: d.circle_hover,
+                circle_inner: d.circle_inner,
+                circle_glow: d.circle_glow,
+            },
+            categories: std::array::from_fn(|i| {
+                CategoryColors::from_category_theme(t.category(ThemeRole::ALL[i]), t.is_dark())
+            }),
+            subsection: SubsectionColors {
+                background: t.subsection.background,
+                border_color: t.subsection.border_color,
+                title_color: t.subsection.title_color,
+            },
+            frame: SlotFrameColors {
+                bg: t.slot.background,
+                border: t.slot.border,
+                title_bg: t.slot.title_background,
+                title_bd: t.slot.title_border,
+                title: t.slot.title,
+            },
+        }
+    }
+}
