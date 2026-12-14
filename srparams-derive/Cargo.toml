@@ -1,0 +1,18 @@
+[package]
+name = "srparams-derive"
+description = "Derive of srparams: nice-plug parameters whose ids come from the module structure (module[index].name)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+authors.workspace = true
+repository.workspace = true
+license = "MIT OR Apache-2.0"
+
+[lib]
+proc-macro = true
+
+[dependencies]
+proc-macro2.workspace = true
+quote.workspace = true
+syn.workspace = true

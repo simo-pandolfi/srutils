@@ -56,10 +56,33 @@ impl fmt::Display for KeyError {
 
 impl std::error::Error for KeyError {}
 
-fn valid_part(s: &str) -> bool {
-    let mut chars = s.chars();
-    matches!(chars.next(), Some('a'..='z'))
-        && chars.all(|c| matches!(c, 'a'..='z' | '0'..='9' | '_'))
+/// `s` is a valid module or name: `[a-z][a-z0-9_]*`. `const`, for the keys
+/// written in the code ([`StaticKey`](crate::StaticKey)).
+pub(crate) const fn valid_part(s: &str) -> bool {
+    let b = s.as_bytes();
+    if b.is_empty() || !b[0].is_ascii_lowercase() {
+        return false;
+    }
+    let mut i = 1;
+    while i < b.len() {
+        let c = b[i];
+        if !(c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_') {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// The id of (module, index, name), without checks: `module.name`, or
+/// `module[index].name` for `index > 0`. The one place where the convention
+/// becomes a string; generated code uses it too.
+pub fn param_id(module: &str, index: u8, name: &str) -> String {
+    if index == 0 {
+        format!("{module}.{name}")
+    } else {
+        format!("{module}[{index}].{name}")
+    }
 }
 
 fn check_part(s: &str) -> Result<(), KeyError> {
@@ -106,7 +129,16 @@ impl ParamKey {
 
     /// The id of the key (the inverse of [`ParamKey::parse`]).
     pub fn to_id(&self) -> String {
-        self.to_string()
+        param_id(&self.module, self.index, &self.name)
+    }
+
+    /// A key from parts already checked (a [`StaticKey`](crate::StaticKey)).
+    pub(crate) fn from_checked(module: &str, index: u8, name: &str) -> Self {
+        Self {
+            module: module.to_string(),
+            index,
+            name: name.to_string(),
+        }
     }
 
     pub fn module(&self) -> &str {
@@ -132,11 +164,7 @@ impl ParamKey {
 
 impl fmt::Display for ParamKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if self.index == 0 {
-            write!(f, "{}.{}", self.module, self.name)
-        } else {
-            write!(f, "{}[{}].{}", self.module, self.index, self.name)
-        }
+        f.write_str(&self.to_id())
     }
 }
 

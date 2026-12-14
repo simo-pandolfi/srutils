@@ -1,0 +1,155 @@
+// srparams - parameter keys and neutral parameter interfaces
+// Copyright (c) 2026 Simone Pandolfi
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! Parameters whose ids come from the structure of the code (feature
+//! `derive`; plan 03, D34-C, D35-A).
+//!
+//! The plugin's parameters are modules, the root struct lists them:
+//!
+//! ```
+//! use nice_plug::prelude::*;
+//! use srparams::{ModuleParams, SrParams, StaticKey};
+//!
+//! #[derive(SrParams)]
+//! pub struct Tonal {
+//!     pub level: FloatParam,
+//!     pub vr4: FloatParam,
+//! }
+//!
+//! #[derive(SrParams)]
+//! pub struct Seq {
+//!     pub on: BoolParam,
+//!     // The id part differs from the field name.
+//!     #[srparams(name = "rhythm")]
+//!     pub pattern: IntParam,
+//!     // Not a parameter.
+//!     #[srparams(skip)]
+//!     pub note: &'static str,
+//! }
+//!
+//! #[derive(SrParams)]
+//! #[srparams(root)]
+//! pub struct Root {
+//!     #[srparams(group = "Sequencer")]
+//!     pub seq: Seq,
+//!     #[srparams(groups = ["BD", "CL"])]
+//!     pub tonal: [Tonal; 2],
+//! }
+//!
+//! fn level(name: &str) -> FloatParam {
+//!     FloatParam::new(name, 0.5, FloatRange::Linear { min: 0.0, max: 1.0 })
+//! }
+//! let root = Root {
+//!     seq: Seq {
+//!         on: BoolParam::new("On", false),
+//!         pattern: IntParam::new("Rhythm", 0, IntRange::Linear { min: 0, max: 3 }),
+//!         note: "",
+//!     },
+//!     tonal: [
+//!         Tonal { level: level("BD level"), vr4: level("BD decay") },
+//!         Tonal { level: level("CL level"), vr4: level("CL decay") },
+//!     ],
+//! };
+//! let map: Vec<(String, String)> =
+//!     root.param_map().into_iter().map(|(id, _, group)| (id, group)).collect();
+//! assert_eq!(map[0], ("seq.on".to_string(), "Sequencer".to_string()));
+//! assert_eq!(map[1], ("seq.rhythm".to_string(), "Sequencer".to_string()));
+//! assert_eq!(map[4], ("tonal[2].level".to_string(), "CL".to_string()));
+//!
+//! // Keys checked by the compiler.
+//! const CL_VR4: StaticKey = Root::TONAL.at(2).param(Tonal::VR4);
+//! assert_eq!(CL_VR4.to_id(), "tonal[2].vr4");
+//! assert_eq!(Root::SEQ.param(Seq::PATTERN).to_id(), "seq.rhythm");
+//! assert_eq!(Tonal::NAMES, ["level", "vr4"]);
+//! ```
+//!
+//! What the derive generates:
+//! - on a module: one [`ParamName`](crate::ParamName) constant per parameter,
+//!   named after the field in upper case (`Tonal::VR4`), and
+//!   [`ModuleParams`];
+//! - on the root (`#[srparams(root)]`): one constant per module,
+//!   [`ModuleKey`](crate::ModuleKey) for a field `M`,
+//!   [`ModuleArray`](crate::ModuleArray) for a field `[M; N]` (instances 1 to
+//!   N), and nice-plug's `Params`, whose `param_map()` lists the modules in
+//!   field order and, inside each, the parameters in field order, with ids
+//!   `module.name` / `module[i].name` and the groups of `group` / `groups`
+//!   (empty when absent).
+//!
+//! The id parts are the field names (`r#` removed), or `name = "..."`. A
+//! renamed field changes the id, and the saved projects lose its value: keep
+//! a test with the list of the ids, or fix the old name with `name`. The
+//! derive checks the parts and repeated names inside one struct; ids repeated
+//! across modules, impossible with distinct module names, and hash
+//! collisions are left to [`check_ids`](crate::convention::check_ids).
+//!
+//! The derive does not handle nice-plug's `#[persist]` fields; a module
+//! cannot hold nested modules (two levels: module and name, D27-C).
+//!
+//! Errors at compile time:
+//!
+//! ```compile_fail
+//! use nice_plug::prelude::*;
+//! use srparams::SrParams;
+//! #[derive(SrParams)]
+//! pub struct Bad {
+//!     pub Level: FloatParam, // not snake_case
+//! }
+//! ```
+//!
+//! ```compile_fail
+//! use nice_plug::prelude::*;
+//! use srparams::SrParams;
+//! #[derive(SrParams)]
+//! pub struct Tonal { pub level: FloatParam }
+//! #[derive(SrParams)]
+//! #[srparams(root)]
+//! pub struct Root {
+//!     #[srparams(groups = ["BD"])] // two instances, one group
+//!     pub tonal: [Tonal; 2],
+//! }
+//! ```
+//!
+//! ```compile_fail
+//! use nice_plug::prelude::*;
+//! use srparams::{SrParams, StaticKey};
+//! #[derive(SrParams)]
+//! pub struct Tonal { pub level: FloatParam }
+//! #[derive(SrParams)]
+//! #[srparams(root)]
+//! pub struct Root { pub tonal: [Tonal; 2] }
+//! const K: StaticKey = Root::TONAL.at(3).param(Tonal::LEVEL); // instance 3 of 2
+//! ```
+//!
+//! ```compile_fail
+//! use nice_plug::prelude::*;
+//! use srparams::{SrParams, StaticKey};
+//! #[derive(SrParams)]
+//! pub struct Tonal { pub level: FloatParam }
+//! #[derive(SrParams)]
+//! pub struct Seq { pub on: BoolParam }
+//! #[derive(SrParams)]
+//! #[srparams(root)]
+//! pub struct Root { pub seq: Seq, pub tonal: [Tonal; 2] }
+//! const K: StaticKey = Root::SEQ.param(Tonal::LEVEL); // a name of another module
+//! ```
+
+use nice_plug::prelude::ParamPtr;
+
+/// A module of parameters (generated by `#[derive(SrParams)]`).
+pub trait ModuleParams {
+    /// The names of the parameters, in field order.
+    const NAMES: &'static [&'static str];
+
+    /// Appends `(id, pointer, group)` of every parameter of this instance of
+    /// `module` (`index` 0: single instance) to `out`, as `param_map()` wants
+    /// them.
+    fn append_params(
+        &self,
+        module: &str,
+        index: u8,
+        group: &str,
+        out: &mut Vec<(String, ParamPtr, String)>,
+    );
+}

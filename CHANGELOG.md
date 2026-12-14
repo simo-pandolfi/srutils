@@ -21,6 +21,13 @@ Development tags are pre-release tags `v0.1.0-dev.N`.
 
 ### Added
 
+- `#[derive(SrParams)]` (crate `srparams-derive`, re-exported by `srparams` with the feature `derive`, on by
+  default; plan 03, D34-C, D35-A): nice-plug parameters whose ids come from the code. A module struct (its fields are
+  parameters) and a root struct with `#[srparams(root)]` (its fields are modules, `M` or `[M; N]`) give
+  nice-plug's `Params` with ids `module.name` / `module[i].name` and groups from `group = "..."` /
+  `groups = [...]`; `name = "..."` and `skip` on fields. Generated constants: `ParamName<M>` per parameter,
+  `ModuleKey<M>` or `ModuleArray<M>` per module. `StaticKey`, a key of static parts checked in `const`; a wrong
+  name, instance or module in a constant key is a compile error. `param_id`, the id of (module, index, name).
 - `srparams` (plan 03, step 3): `ParamKey` (module, index, name) and its id convention (D27-C): `module.name` for a
   single-instance module (index 0), `module[i].name` with `i` from 1 otherwise; `ParamKey::array_position` (index
   minus one). `convention::check_ids` (convention, duplicates, 31-bit hash collisions, with a copy of nice-plug's

@@ -6,7 +6,8 @@ git tag.
 | Crate | Contents |
 |---|---|
 | `srui` | UI for nice-plug plugins, with the structure of srsynth's GUI: Oklch themes (light and dark, one hue per color role), slot colors, metrics and styles, a horizontal slider and a two-state switch for any parameter, every value written inside a host gesture. |
-| `srparams` | Parameters by key (module, index, name) instead of by plugin library: the id convention (`vco[1].waveform`, `vcf.cutoff`) and its checks for tests, a table of the parameters built once, neutral `ParamReader` and `ParamWriter` with host gestures, and the nice-plug adapter (feature `nice-plug`, on by default). |
+| `srparams` | Parameters by key (module, index, name) instead of by plugin library: the id convention (`vco[1].waveform`, `vcf.cutoff`) and its checks for tests, a table of the parameters built once, neutral `ParamReader` and `ParamWriter` with host gestures, and the nice-plug adapter (feature `nice-plug`, on by default). With the feature `derive` (on by default), `#[derive(SrParams)]`: nice-plug parameters whose ids come from the module structure, and keys checked by the compiler. |
+| `srparams-derive` | The procedural macro behind `srparams::SrParams`; not used directly. |
 
 Versions are pinned (nice-plug 0.4.2, nice-plug-egui 0.6.0, egui 0.37.0, Rust 1.95): the types of egui and nice-plug
 are part of the API, so a project that imports srutils must use the same versions.
