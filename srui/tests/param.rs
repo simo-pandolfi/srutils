@@ -4,12 +4,12 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! `render_param`: parameters found by key and drawn with the widget of their
-//! `ParamRenderType`, on egui without a window and a `GuiContext` of our own.
+//! `ParamRenderType`, on the bench of `srui-testkit`.
 
 use std::sync::{Arc, Mutex};
 
-use egui::{Event, Modifiers, PointerButton, Pos2, RawInput, Rect, Ui, vec2};
-use nice_plug::context::gui::{GuiContext, GuiContextInner};
+use egui::{Pos2, Ui};
+use nice_plug::context::gui::GuiContext;
 use nice_plug::prelude::*;
 use srparams::nice::NiceParamTable;
 use srparams::{ParamReader, ParamRef, SrParams, StaticKey};
@@ -17,6 +17,7 @@ use srui::egui::param::render_param;
 use srui::egui::slot_style::SlotStyle;
 use srui::egui::theme::{Theme, ThemeRole};
 use srui::ui::{ParamItem, ParamRenderType, RenderableLabelMode, WidgetDimension};
+use srui_testkit::{Call, Driver, Recorder};
 
 const WIDTH: f32 = 180.0;
 
@@ -63,51 +64,6 @@ fn root() -> Root {
     }
 }
 
-/// A `GuiContext` that applies the values and counts the gestures.
-#[derive(Default)]
-struct Recorder {
-    gestures: Mutex<(u32, u32)>,
-}
-
-impl GuiContextInner for Recorder {
-    fn plugin_api(&self) -> PluginApi {
-        PluginApi::Standalone
-    }
-    unsafe fn raw_begin_set_parameter(&self, _p: ParamPtr) {
-        self.gestures.lock().unwrap().0 += 1;
-    }
-    unsafe fn raw_set_parameter_normalized(&self, p: ParamPtr, v: f32) {
-        unsafe { p._internal_set_normalized_value(v) };
-    }
-    unsafe fn raw_end_set_parameter(&self, _p: ParamPtr) {
-        self.gestures.lock().unwrap().1 += 1;
-    }
-    fn get_state(&self) -> PluginState {
-        unimplemented!()
-    }
-    fn set_state(&self, _s: PluginState) {}
-    fn request_restart(&self) {}
-}
-
-fn frame(ctx: &egui::Context, time: f64, events: Vec<Event>, ui_fn: impl FnMut(&mut Ui)) {
-    let raw = RawInput {
-        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(600.0, 400.0))),
-        time: Some(time),
-        events,
-        ..Default::default()
-    };
-    ctx.run_ui(raw, ui_fn).drop_without_applying_deltas();
-}
-
-fn click(p: Pos2, pressed: bool) -> Event {
-    Event::PointerButton {
-        pos: p,
-        button: PointerButton::Primary,
-        pressed,
-        modifiers: Modifiers::NONE,
-    }
-}
-
 #[test]
 fn items_are_drawn_and_written_by_key() {
     let params = Arc::new(root());
@@ -122,7 +78,7 @@ fn items_are_drawn_and_written_by_key() {
     let style = SlotStyle::from_theme(&Theme::dark(), 300.0);
     let widgets = style.widgets(ThemeRole::Main);
 
-    let ctx = egui::Context::default();
+    let mut d = Driver::new();
     let rects = Mutex::new(Vec::new());
     let mut ui_fn = |ui: &mut Ui| {
         let mut out = Vec::new();
@@ -143,7 +99,7 @@ fn items_are_drawn_and_written_by_key() {
         *rects.lock().unwrap() = out;
     };
 
-    frame(&ctx, 0.0, Vec::new(), &mut ui_fn);
+    d.frame(Vec::new(), &mut ui_fn);
     let r = rects.lock().unwrap().clone();
     // The sliders without label are exactly as wide as asked.
     assert_eq!(r[1].width(), WIDTH);
@@ -154,16 +110,14 @@ fn items_are_drawn_and_written_by_key() {
     // gesture.
     assert!(!params.seq.on.value());
     let p = Pos2::new(r[0].min.x + 0.85 * r[0].width(), r[0].center().y);
-    frame(
-        &ctx,
-        0.1,
-        vec![Event::PointerMoved(p), click(p, true)],
-        &mut ui_fn,
-    );
-    frame(&ctx, 0.2, vec![click(p, false)], &mut ui_fn);
-    frame(&ctx, 1.2, Vec::new(), &mut ui_fn);
+    d.click(p, &mut ui_fn);
+    d.wait(1.0, &mut ui_fn);
     assert!(params.seq.on.value());
-    assert_eq!(*recorder.gestures.lock().unwrap(), (1, 1));
+    let name = || "Sequencer".to_string();
+    assert_eq!(
+        recorder.calls(),
+        [Call::Begin(name()), Call::Set(name()), Call::End(name())]
+    );
 
     // The table reports the hidden parameter.
     let hidden: Vec<bool> = refs.iter().map(|&(p, _)| table.is_hidden(p)).collect();

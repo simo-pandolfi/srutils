@@ -1942,6 +1942,15 @@ dependencies = [
  "nice-plug-egui",
  "palette",
  "srparams",
+ "srui-testkit",
+]
+
+[[package]]
+name = "srui-testkit"
+version = "0.1.0"
+dependencies = [
+ "egui",
+ "nice-plug",
 ]
 
 [[package]]

@@ -25,3 +25,5 @@ srparams = { path = "../srparams", default-features = false, features = ["nice-p
 nice-plug-egui.workspace = true
 # tests/param.rs: parameters with the ids of srparams' derive.
 srparams = { path = "../srparams" }
+# The bench of the widget tests: simulated mouse and recorded gestures (03/D36-B).
+srui-testkit = { path = "../srui-testkit" }

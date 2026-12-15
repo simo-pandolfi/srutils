@@ -21,6 +21,9 @@ Development tags are pre-release tags `v0.1.0-dev.N`.
 
 ### Added
 
+- `srui-testkit` (plan 03, D36-B): the bench of srui's gesture tests as a crate for `[dev-dependencies]`, usable by the
+  projects too: `Driver` (egui with simulated time and mouse), `Recorder` (a `GuiContext` that applies the values and
+  records the calls), `violations`, `click_then_drag`. The tests of srui use it instead of their two copies.
 - `srui::egui::param::render_param` (plan 03, D32-A, D33-A): a parameter of a `NiceParamTable` drawn by key with
   the widget of its `ParamRenderType` (`DoubleSwitch`, `SliderHorizontal`: srsynth's names, `#[non_exhaustive]`, no
   default until `Text`), for any nice-plug type, without `unsafe` for the caller. `srui::ui::ParamItem`, a layout

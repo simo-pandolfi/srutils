@@ -1,0 +1,16 @@
+[package]
+name = "srui-testkit"
+description = "Test bench for egui widgets of nice-plug parameters: simulated mouse, recorded host gestures"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+authors.workspace = true
+repository.workspace = true
+license = "MIT OR Apache-2.0"
+
+# Not srui: srui's own tests use this crate, and the bench works with any widget.
+[dependencies]
+egui.workspace = true
+# GuiContext, implemented by the Recorder.
+nice-plug = { workspace = true, features = ["editor"] }
