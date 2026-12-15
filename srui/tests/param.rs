@@ -125,6 +125,42 @@ fn items_are_drawn_and_written_by_key() {
 }
 
 #[test]
+fn text_is_the_default_and_fits_every_type() {
+    let params = Arc::new(root());
+    let table = NiceParamTable::new(params).unwrap();
+    let recorder = Arc::new(Recorder::default());
+    let gui = GuiContext::new(recorder.clone());
+    let setter = gui.param_setter();
+    let style = SlotStyle::from_theme(&Theme::dark(), 300.0);
+
+    let mut widths = Vec::new();
+    Driver::new().frame(Vec::new(), |ui| {
+        widths = ITEMS
+            .iter()
+            .map(|item| {
+                render_param(
+                    ui,
+                    &table,
+                    table.get(&item.key.to_key()).unwrap(),
+                    ParamRenderType::default(),
+                    &setter,
+                    style.widgets(ThemeRole::Main),
+                    WIDTH,
+                    WidgetDimension::Regular,
+                    RenderableLabelMode::Hidden,
+                )
+                .rect
+                .width()
+            })
+            .collect();
+    });
+    // The bool is a combo box as wide as the column; the numbers fit in it.
+    assert!((widths[0] - WIDTH).abs() < 0.5, "{widths:?}");
+    assert!(widths[1] <= WIDTH && widths[2] <= WIDTH, "{widths:?}");
+    assert!(recorder.calls().is_empty());
+}
+
+#[test]
 fn item_keys_are_constants() {
     const KEY: StaticKey = Root::SEQ.param(Seq::RHYTHM);
     assert_eq!(ITEMS[2].key, KEY);

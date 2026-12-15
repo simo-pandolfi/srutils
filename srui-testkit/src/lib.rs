@@ -53,7 +53,10 @@
 use std::cell::Cell;
 use std::sync::Mutex;
 
-use egui::{Event, Modifiers, PointerButton, Pos2, RawInput, Rect, Ui, Vec2, vec2};
+use egui::{
+    Event, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2, RawInput, Rect,
+    TouchPhase, Ui, Vec2, vec2,
+};
 use nice_plug::context::gui::GuiContextInner;
 use nice_plug::prelude::*;
 
@@ -151,6 +154,8 @@ pub fn violations(calls: &[Call]) -> Vec<String> {
 pub struct Driver {
     ctx: egui::Context,
     time: f64,
+    /// Keys held during the next frames (Shift, Ctrl).
+    pub modifiers: Modifiers,
 }
 
 impl Default for Driver {
@@ -164,11 +169,13 @@ impl Driver {
         Self {
             ctx: egui::Context::default(),
             time: 0.0,
+            modifiers: Modifiers::NONE,
         }
     }
 
     /// One frame with these events.
-    pub fn frame(&mut self, events: Vec<Event>, ui_fn: impl FnMut(&mut Ui)) {
+    pub fn frame(&mut self, mut events: Vec<Event>, ui_fn: impl FnMut(&mut Ui)) {
+        events.insert(0, Event::ModifiersChanged(self.modifiers));
         let raw = RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(600.0, 400.0))),
             time: Some(self.time),
@@ -190,6 +197,29 @@ impl Driver {
     pub fn click(&mut self, p: Pos2, mut ui_fn: impl FnMut(&mut Ui)) {
         self.frame(vec![moved(p), button(p, true)], &mut ui_fn);
         self.frame(vec![button(p, false)], &mut ui_fn);
+    }
+
+    /// Two clicks at `p` close in time: four frames.
+    pub fn double_click(&mut self, p: Pos2, mut ui_fn: impl FnMut(&mut Ui)) {
+        self.click(p, &mut ui_fn);
+        self.click(p, &mut ui_fn);
+    }
+
+    /// Moves to `p` and turns the wheel by `points` (positive: away from the
+    /// user), then waits until egui has spread it over its frames.
+    pub fn scroll(&mut self, p: Pos2, points: f32, mut ui_fn: impl FnMut(&mut Ui)) {
+        self.frame(vec![moved(p)], &mut ui_fn);
+        let wheel = Event::MouseWheel {
+            unit: MouseWheelUnit::Point,
+            delta: vec2(0.0, points),
+            phase: TouchPhase::Move,
+            source: MouseWheelSource::Wheel,
+            modifiers: self.modifiers,
+        };
+        self.frame(vec![wheel], &mut ui_fn);
+        for _ in 0..60 {
+            self.frame(Vec::new(), &mut ui_fn);
+        }
     }
 
     /// Presses the primary button in `from`, moves by `step` at each of

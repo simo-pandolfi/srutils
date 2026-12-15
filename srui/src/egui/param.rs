@@ -15,11 +15,14 @@ use srparams::{ParamReader, ParamRef};
 use crate::egui::slider::{render_slider_horizontal, render_slider_horizontal_core};
 use crate::egui::slot_style::CategoryWidgetStyles;
 use crate::egui::switch::render_switch_double;
+use crate::egui::text::{param_choices, render_choice_list, render_text_number};
 use crate::ui::{ParamRenderType, RenderableLabelMode, WidgetDimension};
 
 /// Draws parameter `p` of `table` as `render` says, `width` wide, with the
 /// styles of one role (`SlotStyle::widgets`).
 ///
+/// - [`ParamRenderType::Text`]: a combo box of the parameter's own texts for an
+///   enum or a bool, the number with `−` and `+` for a float or an integer.
 /// - [`ParamRenderType::SliderHorizontal`]: with `label_mode`
 ///   [`Hidden`](RenderableLabelMode::Hidden) the slider alone,
 ///   exactly `width` wide; otherwise the slider with its label on the left
@@ -41,8 +44,10 @@ pub fn render_param(
     dimension: WidgetDimension,
     label_mode: RenderableLabelMode,
 ) -> Response {
+    let param = table.param(p);
     let args = Args {
         name: table.name(p),
+        as_list: matches!(param, NiceParam::Bool(_) | NiceParam::Enum(_)),
         render,
         setter,
         widgets,
@@ -50,7 +55,7 @@ pub fn render_param(
         dimension,
         label_mode,
     };
-    match table.param(p) {
+    match param {
         NiceParam::Float(param) => draw(ui, param, &args),
         NiceParam::Int(param) => draw(ui, param, &args),
         NiceParam::Bool(param) => draw(ui, param, &args),
@@ -61,6 +66,8 @@ pub fn render_param(
 /// What the widget needs besides the parameter.
 struct Args<'a> {
     name: &'a str,
+    /// `Text` is a combo box.
+    as_list: bool,
     render: ParamRenderType,
     setter: &'a ParamSetter<'a>,
     widgets: &'a CategoryWidgetStyles,
@@ -71,6 +78,27 @@ struct Args<'a> {
 
 fn draw<P: Param>(ui: &mut Ui, param: &P, a: &Args) -> Response {
     match a.render {
+        ParamRenderType::Text if a.as_list => render_choice_list(
+            ui,
+            a.name,
+            &param_choices(param),
+            param,
+            a.setter,
+            a.dimension,
+            a.label_mode,
+            a.width,
+            &a.widgets.text,
+        ),
+        ParamRenderType::Text => render_text_number(
+            ui,
+            a.name,
+            param,
+            a.setter,
+            a.dimension,
+            a.label_mode,
+            a.width,
+            &a.widgets.text,
+        ),
         ParamRenderType::DoubleSwitch => {
             if param.step_count() == Some(1) {
                 let left = param.normalized_value_to_string(0.0, false);

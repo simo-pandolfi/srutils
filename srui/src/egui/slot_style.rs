@@ -8,7 +8,7 @@
 //! A [`SlotStyle`] joins the fixed sizes ([`SlotMetrics`]), the color snapshot
 //! ([`SlotColors`]) and the shape values ([`SlotLayout`]), and pre-assembles
 //! one style per widget kind and per [`ThemeRole`]. A widget takes only its
-//! own style ([`SliderStyle`], [`SwitchStyle`]), never the theme.
+//! own style ([`SliderStyle`], [`SwitchStyle`], [`TextParamStyle`]), never the theme.
 //!
 //! The knob style, the single and segmented switch colors and the LED glow
 //! join with their widgets.
@@ -18,8 +18,8 @@ use ::egui::Color32;
 use super::slot_colors::{DoubleSwitchColors, SliderColors, SlotColors};
 use super::slot_layout::SlotLayout;
 use super::slot_metrics::{
-    DoubleSwitchMetrics, HSliderMetrics, SingleSwitchMetrics, SliderMetrics, SlotMetrics,
-    TextMetrics,
+    ButtonMetrics, DoubleSwitchMetrics, HSliderMetrics, SingleSwitchMetrics, SliderMetrics,
+    SlotMetrics, TextMetrics,
 };
 use super::theme::{Theme, ThemeRole};
 
@@ -74,11 +74,26 @@ impl SwitchStyle {
     }
 }
 
+/// Style of the text widgets: value with `−` and `+`, combo box (srsynth's
+/// take the whole `SlotStyle`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TextParamStyle {
+    pub text_metrics: TextMetrics,
+    pub button_metrics: ButtonMetrics,
+    pub combo_font_size: f32,
+    pub label_color: Color32,
+    pub value_color: Color32,
+    pub left_margin: f32,
+    /// Width of the value field, unless its text is longer.
+    pub value_width: f32,
+}
+
 /// The widget styles of one role.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CategoryWidgetStyles {
     pub slider: SliderStyle,
     pub switch: SwitchStyle,
+    pub text: TextParamStyle,
 }
 
 /// Everything a slot's widgets need to draw themselves.
@@ -150,6 +165,15 @@ impl SlotStyle {
                     label_color: c.label,
                     left_margin: metrics.left_margin,
                     widget_width: metrics.widget_width,
+                },
+                text: TextParamStyle {
+                    text_metrics: metrics.text,
+                    button_metrics: metrics.button,
+                    combo_font_size: metrics.combo_font_size,
+                    label_color: c.label,
+                    value_color: c.value,
+                    left_margin: metrics.left_margin,
+                    value_width: metrics.value_width,
                 },
             }
         })

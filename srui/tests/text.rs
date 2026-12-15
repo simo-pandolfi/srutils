@@ -1,0 +1,228 @@
+// srui - common UI for nice-plug plugins
+// Copyright (c) 2026 Simone Pandolfi
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! The text widgets on the bench of `srui-testkit`: values written, gestures,
+//! sizes.
+
+use std::cell::Cell;
+use std::sync::Arc;
+
+use egui::{Modifiers, Pos2, Rect, Ui, vec2};
+use nice_plug::context::gui::GuiContext;
+use nice_plug::prelude::*;
+use srui::egui::slot_style::{SlotStyle, TextParamStyle};
+use srui::egui::text::{param_choices, render_choice_list, render_text_number};
+use srui::egui::theme::{Theme, ThemeRole};
+use srui::ui::{RenderableLabelMode, WidgetDimension};
+use srui_testkit::{Call, Driver, Recorder};
+
+const WIDTH: f32 = 160.0;
+
+#[derive(Enum, Debug, PartialEq, Clone, Copy)]
+enum Shape {
+    Sine,
+    Saw,
+    Square,
+}
+
+fn style() -> TextParamStyle {
+    SlotStyle::from_theme(&Theme::dark(), 300.0)
+        .widgets(ThemeRole::Main)
+        .text
+}
+
+fn number<P: Param>(ui: &mut Ui, param: &P, setter: &ParamSetter) -> Rect {
+    render_text_number(
+        ui,
+        "",
+        param,
+        setter,
+        WidgetDimension::Regular,
+        RenderableLabelMode::Hidden,
+        WIDTH,
+        &style(),
+    )
+    .rect
+}
+
+/// `[−] value [+]` drawn once; where to click.
+struct Spots {
+    minus: Pos2,
+    value: Pos2,
+    plus: Pos2,
+}
+
+fn spots(r: Rect) -> Spots {
+    let (dx, y) = (8.0, r.center().y);
+    Spots {
+        minus: Pos2::new(r.min.x + dx, y),
+        value: r.center(),
+        plus: Pos2::new(r.max.x - dx, y),
+    }
+}
+
+fn unit() -> FloatRange {
+    FloatRange::Linear { min: 0.0, max: 1.0 }
+}
+
+#[test]
+fn buttons_move_a_float_by_one_percent_or_less_with_shift() {
+    let recorder = Arc::new(Recorder::default());
+    let gui = GuiContext::new(recorder.clone());
+    let setter = gui.param_setter();
+    let a = FloatParam::new("A", 0.5, unit());
+
+    let rect = Cell::new(Rect::NOTHING);
+    let mut ui_fn = |ui: &mut Ui| rect.set(number(ui, &a, &setter));
+    let mut d = Driver::new();
+    d.frame(Vec::new(), &mut ui_fn);
+    assert!(rect.get().width() <= WIDTH, "{:?}", rect.get());
+    let at = spots(rect.get());
+
+    d.click(at.plus, &mut ui_fn);
+    d.wait(1.0, &mut ui_fn);
+    assert!((a.value() - 0.51).abs() < 1e-6, "{}", a.value());
+    d.click(at.minus, &mut ui_fn);
+    d.wait(1.0, &mut ui_fn);
+    assert!((a.value() - 0.50).abs() < 1e-6, "{}", a.value());
+    d.modifiers = Modifiers::SHIFT;
+    d.click(at.plus, &mut ui_fn);
+    assert!((a.value() - 0.501).abs() < 1e-6, "{}", a.value());
+
+    let one = [
+        Call::Begin("A".into()),
+        Call::Set("A".into()),
+        Call::End("A".into()),
+    ];
+    assert_eq!(recorder.calls(), [one.clone(), one.clone(), one].concat());
+}
+
+#[test]
+fn buttons_move_an_integer_by_one_and_stop_at_the_end() {
+    let recorder = Arc::new(Recorder::default());
+    let gui = GuiContext::new(recorder.clone());
+    let setter = gui.param_setter();
+    let group = IntParam::new("Group", 2, IntRange::Linear { min: 0, max: 3 });
+
+    let rect = Cell::new(Rect::NOTHING);
+    let mut ui_fn = |ui: &mut Ui| rect.set(number(ui, &group, &setter));
+    let mut d = Driver::new();
+    d.frame(Vec::new(), &mut ui_fn);
+    let at = spots(rect.get());
+
+    for expected in [3, 3] {
+        d.click(at.plus, &mut ui_fn);
+        d.wait(1.0, &mut ui_fn);
+        assert_eq!(group.value(), expected);
+    }
+    // The second click had nothing to write: no empty gesture.
+    assert_eq!(recorder.calls().len(), 3);
+}
+
+#[test]
+fn double_click_on_the_value_gives_the_default() {
+    let recorder = Arc::new(Recorder::default());
+    let gui = GuiContext::new(recorder.clone());
+    let setter = gui.param_setter();
+    let a = FloatParam::new("A", 0.25, unit());
+    setter.begin_set_parameter(&a);
+    setter.set_parameter(&a, 0.75);
+    setter.end_set_parameter(&a);
+
+    let rect = Cell::new(Rect::NOTHING);
+    let mut ui_fn = |ui: &mut Ui| rect.set(number(ui, &a, &setter));
+    let mut d = Driver::new();
+    d.frame(Vec::new(), &mut ui_fn);
+    d.double_click(spots(rect.get()).value, &mut ui_fn);
+
+    assert_eq!(a.value(), 0.25);
+    assert!(recorder.violations().is_empty());
+}
+
+#[test]
+fn the_wheel_moves_the_value_inside_gestures_and_not_the_scroll_area() {
+    let recorder = Arc::new(Recorder::default());
+    let gui = GuiContext::new(recorder.clone());
+    let setter = gui.param_setter();
+    let a = FloatParam::new("A", 0.5, unit());
+    let group = IntParam::new("Group", 0, IntRange::Linear { min: 0, max: 31 });
+
+    let rects = Cell::new((Rect::NOTHING, Rect::NOTHING));
+    let mut ui_fn = |ui: &mut Ui| {
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            // Room above and below, so that the area could scroll both ways.
+            rects.set((number(ui, &a, &setter), number(ui, &group, &setter)));
+            ui.allocate_space(vec2(10.0, 2000.0));
+        });
+    };
+    let mut d = Driver::new();
+    d.frame(Vec::new(), &mut ui_fn);
+    let before = rects.get();
+
+    d.scroll(spots(before.0).value, 100.0, &mut ui_fn);
+    assert!((a.value() - 0.51).abs() < 1e-4, "{}", a.value());
+    d.scroll(spots(before.0).value, -200.0, &mut ui_fn);
+    assert!((a.value() - 0.49).abs() < 1e-4, "{}", a.value());
+    d.modifiers = Modifiers::SHIFT;
+    d.scroll(spots(before.0).value, 1000.0, &mut ui_fn);
+    assert!((a.value() - 0.50).abs() < 1e-4, "{}", a.value());
+    d.modifiers = Modifiers::NONE;
+
+    // Three notches are three steps, though egui spreads them over frames
+    // whose share is less than a step.
+    d.scroll(spots(before.1).value, 120.0, &mut ui_fn);
+    assert_eq!(group.value(), 3);
+
+    assert_eq!(rects.get(), before, "the scroll area moved");
+    assert!(recorder.violations().is_empty());
+}
+
+#[test]
+fn a_choice_is_written_in_one_gesture() {
+    let recorder = Arc::new(Recorder::default());
+    let gui = GuiContext::new(recorder.clone());
+    let setter = gui.param_setter();
+    let shape = EnumParam::new("Shape", Shape::Sine);
+    let choices = param_choices(&shape);
+    assert_eq!(choices[2], (2, "Square".to_string()));
+
+    let rect = Cell::new(Rect::NOTHING);
+    let mut ui_fn = |ui: &mut Ui| {
+        rect.set(
+            render_choice_list(
+                ui,
+                "",
+                &choices,
+                &shape,
+                &setter,
+                WidgetDimension::Regular,
+                RenderableLabelMode::Hidden,
+                WIDTH,
+                &style(),
+            )
+            .rect,
+        )
+    };
+    let mut d = Driver::new();
+    d.frame(Vec::new(), &mut ui_fn);
+    let r = rect.get();
+    assert!((r.width() - WIDTH).abs() < 0.5, "{r:?}");
+
+    // Opening the list writes nothing; each try opens it and clicks lower, until
+    // an entry that is not the current one is taken.
+    let mut y = r.max.y + 4.0;
+    while shape.value() == Shape::Sine && y < 390.0 {
+        let mut d = Driver::new();
+        d.frame(Vec::new(), &mut ui_fn);
+        d.click(r.center(), &mut ui_fn);
+        d.wait(0.5, &mut ui_fn);
+        assert!(recorder.calls().is_empty());
+        d.click(Pos2::new(r.min.x + 20.0, y), &mut ui_fn);
+        y += 4.0;
+    }
+    assert_ne!(shape.value(), Shape::Sine);
+    assert_eq!(recorder.calls().len(), 3);
+    assert!(recorder.violations().is_empty());
+}

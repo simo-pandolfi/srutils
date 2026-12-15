@@ -21,6 +21,11 @@ Development tags are pre-release tags `v0.1.0-dev.N`.
 
 ### Added
 
+- Text widgets (plan 03, step 4b, D37-C; `srui::egui::text`): `render_text_number`, the value with `−` and `+`, wheel
+  and double-click, for floats and integers; `render_choice_list`, a combo box for enums and bools, with the texts of
+  `param_choices` or others. `ParamRenderType::Text`, now the default (D33-A), and `TextParamStyle`. From srsynth,
+  with the wheel inside gestures and the double-click on the value working. `srui-testkit`: `Driver::double_click`,
+  `Driver::scroll`, `Driver::modifiers`.
 - `srui-testkit` (plan 03, D36-B): the bench of srui's gesture tests as a crate for `[dev-dependencies]`, usable by the
   projects too: `Driver` (egui with simulated time and mouse), `Recorder` (a `GuiContext` that applies the values and
   records the calls), `violations`, `click_then_drag`. The tests of srui use it instead of their two copies.

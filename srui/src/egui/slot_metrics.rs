@@ -12,7 +12,7 @@
 //! nothing.
 //!
 //! Present: the metrics of the widgets of this crate and of the slot frame.
-//! Knob, vertical slider, button and grid metrics come with their widgets and
+//! Knob, vertical slider and grid metrics come with their widgets and
 //! with the view and slot layout; srsynth's mod patch and mod matrix metrics
 //! stay in srsynth.
 
@@ -71,8 +71,16 @@ const SLIDER_DRAG_MULTIPLIER_NORMAL: f32 = 1.0;
 const SLIDER_DRAG_MULTIPLIER_FINE: f32 = 0.25; // Shift held
 const SLIDER_DRAG_MULTIPLIER_COARSE: f32 = 2.0; // Ctrl held
 
-// ── Combo, compact layout ────────────────────────────────────────────────────
+// ── Combo ────────────────────────────────────────────────────────────────────
 const COMBO_FONT_SIZE: f32 = 12.0;
+
+// ── Buttons "−" and "+" of a numeric value ───────────────────────────────────
+const BUTTON_PADDING: f32 = 2.0;
+const BUTTON_SIZE_COMPACT: f32 = 10.0;
+const BUTTON_PADDING_COMPACT: f32 = 2.0;
+const BUTTON_FONT_SIZE_COMPACT: f32 = 10.0;
+
+// ── Compact layout ───────────────────────────────────────────────────────────
 /// Horizontal spacing between compact columns.
 pub const COMPACT_WIDGET_SPACING: f32 = 4.0;
 /// Width of the widest knob slot that can pair with compact widgets
@@ -172,6 +180,16 @@ pub struct HSliderMetrics {
     pub handle_shadow_expand: f32,
 }
 
+/// Buttons `−` and `+` of a numeric value. The standard ones are as high as
+/// egui's own widgets (`interact_size.y`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ButtonMetrics {
+    pub button_padding: f32,
+    pub button_size_compact: f32,
+    pub button_padding_compact: f32,
+    pub button_font_size_compact: f32,
+}
+
 /// Sizes of a slot and of its widgets.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SlotMetrics {
@@ -191,6 +209,7 @@ pub struct SlotMetrics {
     pub toggle: DoubleSwitchMetrics,
     pub slider: SliderMetrics,
     pub hslider: HSliderMetrics,
+    pub button: ButtonMetrics,
 
     pub combo_font_size: f32,
 
@@ -302,6 +321,12 @@ impl SlotMetrics {
                 handle_glow_radius_step: HSLIDER_HANDLE_GLOW_RADIUS_STEP,
                 handle_shadow_offset_y: HSLIDER_HANDLE_SHADOW_OFFSET_Y,
                 handle_shadow_expand: HSLIDER_HANDLE_SHADOW_EXPAND,
+            },
+            button: ButtonMetrics {
+                button_padding: BUTTON_PADDING,
+                button_size_compact: BUTTON_SIZE_COMPACT,
+                button_padding_compact: BUTTON_PADDING_COMPACT,
+                button_font_size_compact: BUTTON_FONT_SIZE_COMPACT,
             },
             combo_font_size: COMBO_FONT_SIZE,
             slot_title_gap: SLOT_TITLE_GAP,

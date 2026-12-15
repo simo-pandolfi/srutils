@@ -7,7 +7,7 @@
 //!
 //! ```text
 //! Theme ──► SlotColors ─┐
-//!       ──► SlotLayout ─┼─► SlotStyle ──► SliderStyle, SwitchStyle (per ThemeRole) ──► widgets
+//!       ──► SlotLayout ─┼─► SlotStyle ──► one style per widget kind and ThemeRole ──► widgets
 //! SlotMetrics ──────────┘
 //! ```
 //!
@@ -19,6 +19,7 @@
 //! - [`label`]: labels and value text.
 //! - [`slider`]: horizontal slider for any parameter.
 //! - [`switch`]: two-state pill switch, for a parameter or a plain `bool`.
+//! - [`text`]: value with `−` and `+` buttons, combo box of the values.
 //! - [`param`]: a parameter drawn by key, with the widget of its
 //!   [`ParamRenderType`](crate::ui::ParamRenderType) (03/D32-A).
 //!
@@ -27,6 +28,7 @@
 //! `end_set_parameter` pair.
 
 pub mod color;
+pub(crate) mod gesture;
 pub mod glow_coeff;
 pub mod label;
 pub mod param;
@@ -36,4 +38,5 @@ pub mod slot_layout;
 pub mod slot_metrics;
 pub mod slot_style;
 pub mod switch;
+pub mod text;
 pub mod theme;

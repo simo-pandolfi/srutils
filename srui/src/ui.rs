@@ -40,11 +40,14 @@ pub enum WidgetDimension {
 }
 
 /// How a parameter is drawn. The names of srsynth's `ParamRenderType`; only
-/// the kinds srui draws today, and no default: srsynth's `Text`, its default,
-/// comes with its widgets (03/D33-A).
+/// the kinds srui draws today (03/D33-A).
 #[non_exhaustive]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ParamRenderType {
+    /// The value as text, for any parameter: a combo box for an enum or a
+    /// bool, the number with `−` and `+` for a float or an integer.
+    #[default]
+    Text,
     /// Two-state pill switch: a parameter with two values (`step_count() ==
     /// Some(1)`), its texts on the two sides.
     DoubleSwitch,
