@@ -11,12 +11,14 @@
 //! `SlotMetrics` holds only `f32` and is `Copy`: building it every frame costs
 //! nothing.
 //!
-//! Present: the metrics of the widgets of this crate and of the slot frame.
-//! Grid metrics come with the view and slot layout; srsynth's mod patch and mod matrix metrics
-//! stay in srsynth.
+//! srsynth's mod patch and mod matrix metrics stay in srsynth.
+
+use egui::Vec2;
 
 use super::glow_coeff::{GLOW_ALPHA_WEIGHTS_6, N_GLOW_ALPHA_WEIGHTS};
 use super::knob::KnobSize;
+use crate::ui::ParamRenderType;
+use crate::ui::flow::FlowMetrics;
 
 // ── Layout: margins and label ────────────────────────────────────────────────
 const LEFT_MARGIN: f32 = 1.0; // before the label
@@ -69,6 +71,10 @@ const HSLIDER_HANDLE_SHADOW_OFFSET_Y: f32 = 2.0;
 const HSLIDER_HANDLE_SHADOW_EXPAND: f32 = 1.0;
 
 // ── Vertical slider ──────────────────────────────────────────────────────────
+const VSLIDER_SLOT_W: f32 = 40.0;
+const VSLIDER_SLOT_H: f32 = 130.0; // travel, value and label
+const VSLIDER_MIN_W: f32 = 30.0;
+const VSLIDER_MAX_W: f32 = 55.0;
 const VSLIDER_TRACK_WIDTH: f32 = 7.0;
 const VSLIDER_TRAVEL_HEIGHT: f32 = 100.0;
 const VSLIDER_TRACK_ROUNDING: u8 = 4;
@@ -150,6 +156,8 @@ pub const COMPACT_WIDGET_SPACING: f32 = 4.0;
 const COMPACT_REFERENCE_KNOB: f32 = KNOB_SLOT_MEDIUM_W;
 
 // ── Semantic spacing of a slot ───────────────────────────────────────────────
+const GRID_ROW_SPACING: f32 = 6.0;
+const GRID_SAFETY_MARGIN: f32 = 10.0;
 const SLOT_TITLE_GAP: f32 = 4.0;
 const SLOT_TITLE_BAR_HEIGHT: f32 = 25.0;
 const SLOT_TITLE_FONT_SIZE: f32 = 12.0;
@@ -247,6 +255,13 @@ pub struct HSliderMetrics {
 /// Vertical slider.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct VSliderMetrics {
+    /// Cell beside a stack of smaller widgets; its height is that of every
+    /// cell.
+    pub slot_width: f32,
+    pub slot_height: f32,
+    /// Limits of the cell in a row of its own, which shares the width.
+    pub min_width: f32,
+    pub max_width: f32,
     pub track_width: f32,
     /// Height of the track: the travel of the handle, handle included.
     pub travel_height: f32,
@@ -348,6 +363,15 @@ impl<const N: usize> KnobMetrics<N> {
         }
     }
 
+    /// Height of the slot.
+    pub fn slot_height(&self, size: KnobSize) -> f32 {
+        match size {
+            KnobSize::Small => self.small_height,
+            KnobSize::Medium => self.medium_height,
+            KnobSize::Large => self.large_height,
+        }
+    }
+
     /// Width of the border around the body.
     pub fn body_border(&self, size: KnobSize) -> f32 {
         self.body_border_width
@@ -375,6 +399,15 @@ pub struct ButtonMetrics {
     pub button_font_size_compact: f32,
 }
 
+/// The slots of a view in the window.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GridMetrics {
+    /// Between two rows.
+    pub row_spacing: f32,
+    /// Left free on the right of the fullest row.
+    pub safety_margin: f32,
+}
+
 /// Sizes of a slot and of its widgets.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SlotMetrics {
@@ -397,6 +430,7 @@ pub struct SlotMetrics {
     pub vslider: VSliderMetrics,
     pub knob: KnobMetrics<N_GLOW_ALPHA_WEIGHTS>,
     pub button: ButtonMetrics,
+    pub grid: GridMetrics,
 
     pub combo_font_size: f32,
 
@@ -512,6 +546,10 @@ impl SlotMetrics {
                 handle_shadow_expand: HSLIDER_HANDLE_SHADOW_EXPAND,
             },
             vslider: VSliderMetrics {
+                slot_width: VSLIDER_SLOT_W,
+                slot_height: VSLIDER_SLOT_H,
+                min_width: VSLIDER_MIN_W,
+                max_width: VSLIDER_MAX_W,
                 track_width: VSLIDER_TRACK_WIDTH,
                 travel_height: VSLIDER_TRAVEL_HEIGHT,
                 travel_rounding: VSLIDER_TRACK_ROUNDING,
@@ -572,6 +610,10 @@ impl SlotMetrics {
                 button_padding_compact: BUTTON_PADDING_COMPACT,
                 button_font_size_compact: BUTTON_FONT_SIZE_COMPACT,
             },
+            grid: GridMetrics {
+                row_spacing: GRID_ROW_SPACING,
+                safety_margin: GRID_SAFETY_MARGIN,
+            },
             combo_font_size: COMBO_FONT_SIZE,
             slot_title_gap: SLOT_TITLE_GAP,
             slot_title_bar_height: SLOT_TITLE_BAR_HEIGHT,
@@ -584,6 +626,37 @@ impl SlotMetrics {
             header_font_size: HEADER_FONT_SIZE,
             missing_param_row_height: MISSING_PARAM_ROW_HEIGHT,
         }
+    }
+
+    /// Narrowest and widest cell of a primary widget (a knob or a vertical
+    /// slider) in a row of its own. Knobs have one width.
+    pub fn primary_width_range(&self, render: ParamRenderType) -> (f32, f32) {
+        match knob_size(render) {
+            Some(size) => (self.knob.slot_width(size), self.knob.slot_width(size)),
+            None => (self.vslider.min_width, self.vslider.max_width),
+        }
+    }
+
+    /// Cell of a primary widget beside a stack of smaller ones.
+    pub fn primary_slot_size(&self, render: ParamRenderType) -> Vec2 {
+        match knob_size(render) {
+            Some(size) => Vec2::new(self.knob.slot_width(size), self.knob.slot_height(size)),
+            None => Vec2::new(self.vslider.slot_width, self.vslider.slot_height),
+        }
+    }
+
+    /// Width of each of `n` primary widgets alone on a row `width` wide: they
+    /// share it, within their limits.
+    pub fn shared_width(&self, render: ParamRenderType, n: usize, width: f32) -> f32 {
+        let (min, max) = self.primary_width_range(render);
+        let n = n.max(1) as f32;
+        ((width - self.knob.h_spacing * (n - 1.0)) / n).clamp(min, max)
+    }
+
+    /// Narrowest room for primary widgets with a stack beside them: the stacks
+    /// of a slot start on the same column.
+    pub fn stack_start(&self) -> f32 {
+        self.knob.medium_width
     }
 
     /// Widget width, standard or compact.
@@ -604,6 +677,31 @@ impl SlotMetrics {
         } else {
             self.text.label_width
         }
+    }
+}
+
+/// Size of the knob, if `render` is one.
+fn knob_size(render: ParamRenderType) -> Option<KnobSize> {
+    match render {
+        ParamRenderType::KnobSmall => Some(KnobSize::Small),
+        ParamRenderType::KnobMedium => Some(KnobSize::Medium),
+        ParamRenderType::KnobLarge => Some(KnobSize::Large),
+        _ => None,
+    }
+}
+
+/// In points, with the width [`SlotMetrics::slot_width`].
+impl FlowMetrics for SlotMetrics {
+    fn primary_width(&self, render: ParamRenderType) -> f32 {
+        self.primary_width_range(render).0
+    }
+
+    fn side_min_width(&self, render: ParamRenderType) -> Option<f32> {
+        (render != ParamRenderType::KnobLarge).then_some(Self::MIN_COMPACT_SLOT)
+    }
+
+    fn spacing(&self) -> f32 {
+        self.knob.h_spacing
     }
 }
 

@@ -25,6 +25,12 @@ Development tags are pre-release tags `v0.1.0-dev.N`.
 
 ### Added
 
+- Slots on a grid (plan 03, step 5b; `srui::egui::grid::slot_rects`), from srsynth: rows with weights, slots of
+  different rows on the same columns. `SlotMetrics` has the cells of knobs and vertical sliders, the metrics of the
+  grid (`GridMetrics`), and gives `srui::ui::flow::pack` its measures in points.
+- Rules of a slot common to every toolkit (plan 03, step 5a, D4-B), from srsynth. `srui::ui::flow`: `sections`, and
+  `pack`, which puts the items on rows with the measures of the toolkit (`FlowMetrics`, points or terminal columns).
+  `srui::ui::focus::Focus`: the parameter the keyboard acts on.
 - Layout files (plan 03, step 5a, D4-B, D5-A, D38-A). `srui::ui::layout`: slots and views in TOML, parameters written
   with their id, custom slots and items drawn by the project; `Layout::load`, the default of the program with an
   optional file of the user, without globals or panics. `srui::ui::view`: `Layout::resolve`, a view tied to the

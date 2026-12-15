@@ -4,7 +4,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! A layout tied to the parameters of a plugin: what is found, what is left out
-//! and what is reported.
+//! and what is reported; its sections, rows and keyboard focus.
 
 use std::sync::Arc;
 
@@ -12,6 +12,8 @@ use nice_plug::prelude::*;
 use srparams::nice::NiceParamTable;
 use srparams::{ParamKey, ParamReader, SrParams};
 use srui::ui::ParamRenderType;
+use srui::ui::flow::{Cluster, FlowMetrics, pack, sections};
+use srui::ui::focus::Focus;
 use srui::ui::layout::Layout;
 use srui::ui::view::{Item, LayoutIssue, SlotContent};
 
@@ -158,4 +160,156 @@ fn what_the_plugin_does_not_have_is_left_out_and_reported() {
     let (empty, issues) = layout.resolve("Other", &t, false);
     assert!(empty.rows.is_empty());
     assert_eq!(issues, [LayoutIssue::UnknownView("Other".into())]);
+}
+
+/// Knobs 60 wide, sliders 40, spacing 4; 100 for a stack beside them.
+struct Points;
+
+impl FlowMetrics for Points {
+    fn primary_width(&self, render: ParamRenderType) -> f32 {
+        match render {
+            ParamRenderType::SliderVertical => 40.0,
+            ParamRenderType::KnobLarge => 120.0,
+            _ => 60.0,
+        }
+    }
+    fn side_min_width(&self, render: ParamRenderType) -> Option<f32> {
+        (render != ParamRenderType::KnobLarge).then_some(100.0)
+    }
+    fn spacing(&self) -> f32 {
+        4.0
+    }
+}
+
+/// The items of a slot drawn as `renders`; an empty string is an `EmptyLine`.
+fn items(renders: &[&str]) -> Vec<Item> {
+    let items: Vec<String> = renders
+        .iter()
+        .map(|r| match *r {
+            "" => "{ type = \"EmptyLine\" }".to_string(),
+            r => format!("{{ type = \"Param\", param = \"seq.on\", render = \"{r}\" }}"),
+        })
+        .collect();
+    let text = format!(
+        "[[slots]]\nname=\"s\"\ntitle=\"S\"\nitems=[{}]\n[[views]]\nname=\"v\"\nslots=[\"s\"]",
+        items.join(",")
+    );
+    let (view, issues) = Layout::from_toml(&text)
+        .unwrap()
+        .resolve("v", &table(), true);
+    assert_eq!(issues, []);
+    view.slots().next().unwrap().items().to_vec()
+}
+
+#[test]
+fn items_flow_into_rows() {
+    let row = |primaries, side| Cluster::Row { primaries, side };
+    let (small, switch) = ("KnobSmall", "SingleSwitch");
+
+    // Three knobs fit in 188 (3 x 60 + 2 x 4), and not in 187.
+    let knobs = items(&[small; 4]);
+    assert_eq!(
+        pack(&knobs, 188.0, &Points),
+        [row(0..3, 3..3), row(3..4, 4..4)]
+    );
+    assert_eq!(
+        pack(&knobs, 187.0, &Points),
+        [row(0..2, 2..2), row(2..4, 4..4)]
+    );
+    // One at least, however narrow the slot.
+    assert_eq!(pack(&knobs, 10.0, &Points).len(), 4);
+
+    // 100 are left after one knob and the spacing: the switches go beside it,
+    // up to what is not a parameter.
+    let mixed = items(&[small, switch, "Text", "", switch]);
+    let beside = [row(0..1, 1..3), Cluster::Single(3), Cluster::Single(4)];
+    assert_eq!(pack(&mixed, 164.0, &Points), beside);
+    assert_eq!(pack(&mixed, 163.0, &Points).len(), 5);
+
+    // A large knob is alone, and different kinds do not share a row.
+    let large = items(&["KnobLarge", "KnobLarge", switch, "SliderVertical", small]);
+    let alone = [
+        row(0..1, 1..1),
+        row(1..2, 2..2),
+        Cluster::Single(2),
+        row(3..4, 4..4),
+        row(4..5, 5..5),
+    ];
+    assert_eq!(pack(&large, 1000.0, &Points), alone);
+}
+
+#[test]
+fn sections_start_at_their_title() {
+    let sub = |t: &str| Item::SubSection(t.to_string());
+    let (line, empty) = (Item::Separator, Item::EmptyLine);
+    let list = [
+        line.clone(),
+        sub("Unused"),
+        sub("Pitch"),
+        empty.clone(),
+        line.clone(),
+        sub("Last"),
+    ];
+    let got: Vec<_> = sections(&list).iter().map(|s| (s.title, s.items)).collect();
+    assert_eq!(
+        got,
+        [
+            (None, &[line.clone()][..]),
+            (Some("Pitch"), &[empty, line][..]),
+        ]
+    );
+    assert!(sections(&[]).is_empty());
+}
+
+#[test]
+fn the_focus_goes_round_the_parameters() {
+    let t = table();
+    let (view, _) = Layout::from_toml(GOOD).unwrap().resolve("Main", &t, true);
+    let mut f = Focus::new(&view);
+    let at = |f: &Focus| f.current().map(|i| (i.slot, i.item)).unwrap();
+
+    // Slot 1 is custom, and item 2 of the others a separator.
+    let mut seen = vec![at(&f)];
+    for _ in 0..6 {
+        f.next_item();
+        seen.push(at(&f));
+    }
+    assert_eq!(
+        seen,
+        [(0, 0), (0, 1), (0, 3), (2, 0), (2, 1), (2, 3), (0, 0)]
+    );
+    f.prev_item();
+    assert_eq!(at(&f), (2, 3));
+
+    f.next_slot();
+    assert_eq!(at(&f), (0, 0));
+    f.prev_slot();
+    assert_eq!(at(&f), (2, 3));
+    assert!(f.current().unwrap().enable.is_some());
+
+    let tempo = t.get_id("seq.tempo").unwrap();
+    assert!(f.go_to(tempo));
+    assert_eq!(at(&f), (0, 1));
+    assert!(!f.go_to(t.get_id("voice[1].level").unwrap()));
+    assert_eq!(at(&f), (0, 1));
+
+    // Nothing to go round: no parameters, or a single slot.
+    let mut none = Focus::default();
+    none.next_item();
+    none.prev_slot();
+    assert_eq!(none.current(), None);
+    let single = r#"
+        [[slots]]
+        name = "s"
+        title = "S"
+        items = [{ type = "Param", param = "seq.on" }, { type = "Param", param = "seq.tempo" }]
+        [[views]]
+        name = "v"
+        slots = ["s"]
+    "#;
+    let (view, _) = Layout::from_toml(single).unwrap().resolve("v", &t, true);
+    let mut one = Focus::new(&view);
+    one.next_item();
+    one.next_slot();
+    assert_eq!(at(&one), (0, 1));
 }

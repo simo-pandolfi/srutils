@@ -10,12 +10,16 @@
 //!   [`WidgetDimension`].
 //! - [`layout`]: slots and views, read from a TOML file (03/D4-B, D5-A).
 //! - [`view`]: a view of the layout tied to the parameters, ready to be drawn.
+//! - [`flow`]: how the items of a slot go into sections and rows.
+//! - [`focus`]: the parameter the keyboard acts on.
 //! - [`ParamItem`]: an item written in the code instead of a file.
 //!
 //! Each toolkit gives its own measures, places the slots and draws; what is not
 //! a list of parameters (srsynth's modulation matrix) is a custom slot of the
 //! project.
 
+pub mod flow;
+pub mod focus;
 pub mod layout;
 pub mod view;
 

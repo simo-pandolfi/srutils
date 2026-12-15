@@ -15,6 +15,7 @@
 //! - [`theme`]: light and dark themes, colors derived from one hue per role.
 //! - [`slot_colors`], [`slot_layout`], [`slot_metrics`]: flat snapshots of
 //!   the theme and fixed sizes.
+//! - [`grid`]: where the slots of a view go.
 //! - [`slot_style`]: the style of each widget kind and role.
 //! - [`label`]: labels and value text.
 //! - [`slider`], [`slider_vertical`]: sliders for any parameter, with or without
@@ -35,6 +36,7 @@
 pub mod color;
 pub(crate) mod gesture;
 pub mod glow_coeff;
+pub mod grid;
 pub mod knob;
 pub mod label;
 pub mod led;
