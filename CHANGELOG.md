@@ -8,6 +8,7 @@ Development tags are pre-release tags `v0.1.0-dev.N`.
 
 ### Changed
 
+- Compact rows of `render_text_number`: the `−` and `+` buttons are in line with the value.
 - Sliders drag with the left button only: the right one is for the enable parameter. The drag is in one place for every
   widget; `srui::egui::slider::drag_travel` is no longer public.
 - `render_param`: the fill starts at the default value for a float or an integer whose range goes from negative to
@@ -25,6 +26,10 @@ Development tags are pre-release tags `v0.1.0-dev.N`.
 
 ### Added
 
+- A whole view with egui (plan 03, step 5b; `srui::egui::view::render_view`), from srsynth: slots with title bar and
+  scroll area, titled sections, rows of knobs and vertical sliders, smaller widgets stacked beside them; custom slots
+  and items are drawn by the project. `srui::egui::param::render_param_view` draws a parameter of a view with its
+  label.
 - Slots on a grid (plan 03, step 5b; `srui::egui::grid::slot_rects`), from srsynth: rows with weights, slots of
   different rows on the same columns. `SlotMetrics` has the cells of knobs and vertical sliders, the metrics of the
   grid (`GridMetrics`), and gives `srui::ui::flow::pack` its measures in points.

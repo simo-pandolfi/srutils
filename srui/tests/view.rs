@@ -1,0 +1,158 @@
+// srui - common UI for nice-plug plugins
+// Copyright (c) 2026 Simone Pandolfi
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! A whole view on the bench of `srui-testkit`: the widgets are where the layout
+//! says and work from there.
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use egui::{Pos2, Ui};
+use nice_plug::context::gui::GuiContext;
+use nice_plug::prelude::*;
+use srparams::SrParams;
+use srparams::nice::NiceParamTable;
+use srui::egui::theme::Theme;
+use srui::egui::view::render_view;
+use srui::ui::layout::Layout;
+use srui::ui::view::View;
+use srui_testkit::{Call, Driver, Recorder};
+
+#[derive(SrParams)]
+pub struct Voice {
+    pub level: FloatParam,
+    pub on: BoolParam,
+}
+
+#[derive(SrParams)]
+#[srparams(root)]
+pub struct Root {
+    pub voice: [Voice; 2],
+}
+
+/// The custom items mark the position of the parameters between them.
+const LAYOUT: &str = r#"
+    [[slots]]
+    name = "one"
+    title = "One"
+    items = [
+        { type = "SubSection", text = "Level" },
+        { type = "Custom", name = "before" },
+        { type = "Param", param = "voice[1].level", render = "SliderHorizontal", label = "BD" },
+        { type = "Custom", name = "after" },
+    ]
+    [[slots]]
+    name = "knob"
+    title = "Knob"
+    items = [
+        { type = "Custom", name = "knob" },
+        { type = "Param", param = "voice[2].level", render = "KnobMedium", enable = "voice[2].on" },
+        { type = "Param", param = "voice[1].on", render = "SingleSwitch", label_mode = "Hidden" },
+    ]
+    [[slots]]
+    name = "pins"
+    title = "Pins"
+    custom = "pins"
+    [[views]]
+    name = "Main"
+    slots = [["one", "knob"], ["pins"]]
+"#;
+
+#[test]
+fn a_view_works_from_its_layout() {
+    let params = Arc::new(Root {
+        voice: ["BD", "CL"].map(|v| Voice {
+            level: FloatParam::new(
+                format!("{v} level"),
+                0.25,
+                FloatRange::Linear { min: 0.0, max: 1.0 },
+            ),
+            on: BoolParam::new(format!("{v} on"), false),
+        }),
+    });
+    let table = NiceParamTable::new(params.clone()).unwrap();
+    let layout = Layout::from_toml(LAYOUT).unwrap();
+    assert_eq!(
+        layout.check(&table, &["before", "after", "knob", "pins"]),
+        []
+    );
+    let (view, _) = layout.resolve("Main", &table, false);
+    let recorder = Arc::new(Recorder::default());
+    let gui = GuiContext::new(recorder.clone());
+    let setter = gui.param_setter();
+    let theme = Theme::light();
+
+    let marks: RefCell<HashMap<String, Pos2>> = RefCell::default();
+    let at = |name: &str| marks.borrow()[name];
+    let mut ui_fn = |ui: &mut Ui| {
+        render_view(ui, &view, &table, &setter, &theme, |ui, name, _| {
+            let place = ui.cursor().min;
+            marks.borrow_mut().insert(name.to_string(), place);
+        });
+    };
+    let mut d = Driver::new();
+    d.frame(Vec::new(), &mut ui_fn);
+
+    // Two columns of 295 points, rows of 197: the custom slot is below.
+    assert!(at("knob").x > 295.0 && at("knob").x < 310.0, "{marks:?}");
+    assert!(at("pins").x < 10.0 && at("pins").y > 203.0, "{marks:?}");
+
+    // The slider is between its marks, after the label.
+    let (before, after) = (at("before"), at("after"));
+    assert!(after.y > before.y + 18.0);
+    let slider = Pos2::new(before.x + 200.0, (before.y + after.y) / 2.0);
+    d.click(slider, &mut ui_fn);
+    assert!(params.voice[0].level.value() > 0.5);
+    assert_eq!(recorder.calls().len(), 3);
+    d.wait(1.0, &mut ui_fn);
+
+    // The last section fills the slot, and no more: there is nothing to scroll.
+    d.scroll(Pos2::new(before.x + 50.0, 190.0), -200.0, &mut ui_fn);
+    assert_eq!((at("before"), at("after")), (before, after));
+
+    // The knob is on the left, centered in 90 points, with its LED; the switch
+    // in the stack beside it, on the first row.
+    let knob = at("knob");
+    let mut hits = Vec::new();
+    for y in 0..100 {
+        let before = recorder.calls().len();
+        d.click(Pos2::new(knob.x + 45.0, knob.y + y as f32), &mut ui_fn);
+        d.wait(1.0, &mut ui_fn);
+        if recorder.calls().len() > before {
+            hits.push(y);
+        }
+    }
+    let enable = Call::Set("CL on".into());
+    assert!(recorder.calls().contains(&enable));
+    assert!((40..70).contains(&hits[0]) && hits.len() < 20, "{hits:?}");
+
+    let toggles = recorder.calls().len();
+    d.click(Pos2::new(knob.x + 100.0, knob.y + 5.0 + 9.0), &mut ui_fn);
+    assert_eq!(recorder.calls()[toggles..].len(), 3, "{hits:?}");
+    assert!(params.voice[0].on.value());
+    assert!(recorder.violations().is_empty());
+}
+
+#[test]
+fn an_empty_view_is_drawn() {
+    let params = Arc::new(Root {
+        voice: [0, 1].map(|i| Voice {
+            level: FloatParam::new(
+                format!("{i}"),
+                0.0,
+                FloatRange::Linear { min: 0.0, max: 1.0 },
+            ),
+            on: BoolParam::new(format!("{i} on"), false),
+        }),
+    });
+    let table = NiceParamTable::new(params).unwrap();
+    let gui = GuiContext::new(Arc::new(Recorder::default()));
+    let setter = gui.param_setter();
+    Driver::new().frame(Vec::new(), |ui| {
+        let (view, theme) = (View::default(), Theme::dark());
+        render_view(ui, &view, &table, &setter, &theme, |_, _, _| {});
+    });
+}

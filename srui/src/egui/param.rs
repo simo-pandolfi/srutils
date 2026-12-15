@@ -24,6 +24,7 @@ use crate::egui::switch::{render_switch_double, render_switch_led};
 use crate::egui::text::{
     param_choices, render_choice_list, render_text_number, render_text_number_with_bool,
 };
+use crate::ui::view::ParamView;
 use crate::ui::{ParamRenderType, RenderableLabelMode, WidgetDimension};
 
 /// Draws parameter `p` of `table` as `render` says, `width` wide, with the
@@ -123,6 +124,36 @@ pub fn render_param_with_bool(
         label_mode,
     };
     draw(ui, table.param(p), &args)
+}
+
+/// Draws a parameter of a [`View`](crate::ui::view::View), with the label, the
+/// enable parameter and the way to draw of the layout: [`render_param`], or
+/// [`render_param_with_bool`] if it has an enable parameter.
+pub fn render_param_view(
+    ui: &mut Ui,
+    table: &NiceParamTable,
+    p: &ParamView,
+    setter: &ParamSetter,
+    widgets: &CategoryWidgetStyles,
+    width: f32,
+    dimension: WidgetDimension,
+) -> Response {
+    // `Layout::resolve` gives only bools.
+    let enable = p.enable.and_then(|e| match table.param(e) {
+        NiceParam::Bool(b) => Some(b),
+        _ => None,
+    });
+    let args = Args {
+        name: &p.label,
+        enable,
+        render: p.render,
+        setter,
+        widgets,
+        width,
+        dimension,
+        label_mode: p.label_mode,
+    };
+    draw(ui, table.param(p.param), &args)
 }
 
 /// The parameter with its type: what the type alone decides is settled here.

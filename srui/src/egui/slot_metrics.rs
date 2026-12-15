@@ -637,7 +637,18 @@ impl SlotMetrics {
         }
     }
 
-    /// Cell of a primary widget beside a stack of smaller ones.
+    /// Width of each of `n` primary widgets with a stack beside them: its
+    /// usual cell, or less to leave the stack the width that
+    /// [`pack`](crate::ui::flow::pack) has counted on.
+    pub fn width_beside_stack(&self, render: ParamRenderType, n: usize) -> f32 {
+        let (min, _) = self.primary_width_range(render);
+        let n = n.max(1) as f32;
+        let stack = Self::MIN_COMPACT_SLOT + self.compact_widget_spacing;
+        let run = self.slot_width - stack - self.knob.h_spacing * (n - 1.0);
+        self.primary_slot_size(render).x.min((run / n).max(min))
+    }
+
+    /// Usual cell of a primary widget.
     pub fn primary_slot_size(&self, render: ParamRenderType) -> Vec2 {
         match knob_size(render) {
             Some(size) => Vec2::new(self.knob.slot_width(size), self.knob.slot_height(size)),
@@ -654,9 +665,11 @@ impl SlotMetrics {
     }
 
     /// Narrowest room for primary widgets with a stack beside them: the stacks
-    /// of a slot start on the same column.
+    /// of a slot start on the same column. Less in a narrow slot, where the
+    /// stack would have no room.
     pub fn stack_start(&self) -> f32 {
-        self.knob.medium_width
+        let stack = Self::MIN_COMPACT_SLOT + self.compact_widget_spacing;
+        self.knob.medium_width.min(self.slot_width - stack)
     }
 
     /// Widget width, standard or compact.

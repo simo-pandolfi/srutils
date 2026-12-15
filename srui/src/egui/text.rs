@@ -22,7 +22,8 @@
 //! - a float whose step is larger than the 1 % of a click moves by its step.
 
 use ::egui::{
-    Align, Button, Color32, ComboBox, Label, Response, RichText, Sense, TextStyle, Ui, vec2,
+    Align, Button, Color32, ComboBox, Direction, Label, Layout, Response, RichText, Sense,
+    TextStyle, Ui, UiBuilder, vec2,
 };
 use nice_plug::params::{BoolParam, Param};
 use nice_plug::prelude::ParamSetter;
@@ -224,24 +225,32 @@ pub fn render_text_number<P: Param>(
 
 fn step_button(
     ui: &mut Ui,
-    text: &str,
+    label: &str,
     size: f32,
     compact: bool,
     style: &TextParamStyle,
 ) -> Response {
-    ui.scope(|ui| {
-        let m = &style.button_metrics;
-        let mut text = RichText::new(text);
-        let padding = if compact {
-            text = text.size(m.button_font_size_compact).strong();
-            m.button_padding_compact
-        } else {
-            m.button_padding
-        };
-        ui.spacing_mut().button_padding = vec2(padding, padding);
-        ui.add_sized([size, size], Button::new(text).min_size(vec2(size, size)))
-    })
-    .inner
+    let m = &style.button_metrics;
+    let mut text = RichText::new(label);
+    let (padding, height) = if compact {
+        text = text.size(m.button_font_size_compact).strong();
+        let padding = m.button_padding_compact;
+        (padding, m.button_font_size_compact + 2.0 * padding)
+    } else {
+        (m.button_padding, size)
+    };
+    // In a child of a fixed size: a button taller than its place would push
+    // down the rest of the row.
+    let (rect, _) = ui.allocate_exact_size(vec2(size, height), Sense::hover());
+    let mut ui = ui.new_child(
+        UiBuilder::new()
+            .max_rect(rect)
+            .id_salt(label)
+            .layout(Layout::centered_and_justified(Direction::LeftToRight)),
+    );
+    ui.spacing_mut().button_padding = vec2(padding, 0.0);
+    ui.spacing_mut().interact_size = rect.size();
+    ui.add(Button::new(text))
 }
 
 fn value_text<P: Param>(param: &P) -> String {

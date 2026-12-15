@@ -28,6 +28,7 @@
 //! - [`text`]: value with `−` and `+` buttons, combo box of the values.
 //! - [`param`]: a parameter drawn by key, with the widget of its
 //!   [`ParamRenderType`](crate::ui::ParamRenderType) (03/D32-A).
+//! - [`view`]: a whole view, slots and rows of widgets (03/D4-B).
 //!
 //! Adapted from srsynth (`gui/`), with the host gestures fixed (02/D24-A):
 //! every value a widget writes is inside a `begin_set_parameter` /
@@ -51,3 +52,4 @@ pub mod slot_style;
 pub mod switch;
 pub mod text;
 pub mod theme;
+pub mod view;
