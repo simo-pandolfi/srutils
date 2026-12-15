@@ -21,6 +21,12 @@ Development tags are pre-release tags `v0.1.0-dev.N`.
 
 ### Added
 
+- `srui::egui::param::render_param` (plan 03, D32-A, D33-A): a parameter of a `NiceParamTable` drawn by key with
+  the widget of its `ParamRenderType` (`DoubleSwitch`, `SliderHorizontal`: srsynth's names, `#[non_exhaustive]`, no
+  default until `Text`), for any nice-plug type, without `unsafe` for the caller. `srui::ui::ParamItem`, a layout
+  item written in the code (key and render type). srui depends on srparams.
+- `srparams`: `ParamReader::is_hidden`; `NiceParamTable::param`, the parameter with its nice-plug type
+  (`NiceParam`), borrowed from the table.
 - `#[derive(SrParams)]` (crate `srparams-derive`, re-exported by `srparams` with the feature `derive`, on by
   default; plan 03, D34-C, D35-A): nice-plug parameters whose ids come from the code. A module struct (its fields are
   parameters) and a root struct with `#[srparams(root)]` (its fields are modules, `M` or `[M; N]`) give

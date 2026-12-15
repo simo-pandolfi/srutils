@@ -16,8 +16,12 @@ egui.workspace = true
 nice-plug = { workspace = true, features = ["editor"] }
 # Oklch color recipes, as in srsynth (02/D24.1-B).
 palette.workspace = true
+# Parameters by key (03/D32-A): ParamItem, and render_param over NiceParamTable.
+srparams = { path = "../srparams", default-features = false, features = ["nice-plug"] }
 
 [dev-dependencies]
 # tests/gestures.rs: the slider of nice-plug-egui, to show the gesture defect
 # that srui's slider fixes (02/D24-A).
 nice-plug-egui.workspace = true
+# tests/param.rs: parameters with the ids of srparams' derive.
+srparams = { path = "../srparams" }

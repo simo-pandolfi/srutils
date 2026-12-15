@@ -123,6 +123,17 @@ fn generated_keys_match_the_ids() {
     let p = table.get(&CL_VR4.to_key()).unwrap();
     assert_eq!(table.ptr(p), params.pe78tonal[1].decay.as_ptr());
     assert_eq!(table.name(p), "Decay 1");
+    assert!(
+        matches!(table.param(p), srparams::nice::NiceParam::Float(f) if std::ptr::eq(f, &params.pe78tonal[1].decay))
+    );
+    let on = table.get(&Root::SEQ.param(Seq::ON).to_key()).unwrap();
+    let tempo = table.get(&Root::SEQ.param(Seq::TEMPO).to_key()).unwrap();
+    assert!(matches!(
+        table.param(on),
+        srparams::nice::NiceParam::Bool(_)
+    ));
+    assert!(!table.is_hidden(on));
+    assert!(table.is_hidden(tempo));
     for m in Root::PE78TONAL.iter() {
         for name in [Tonal::LEVEL, Tonal::DECAY] {
             assert!(table.get(&m.param(name).to_key()).is_some(), "{m:?}");

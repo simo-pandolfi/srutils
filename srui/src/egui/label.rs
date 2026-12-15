@@ -78,7 +78,7 @@ pub fn render_label_with_margin(
     ui.add_space(text_metrics.label_padding);
 }
 
-/// Text of the parameter's value: [`Param::to_string`], with a leading number
+/// Text of the parameter's value: `to_string()` of the [`Param`], with a leading number
 /// of more than 3 decimals rounded to 3 and its trailing zeros removed (a
 /// plain `FloatParam` prints a raw `f32` such as `0.38000003`).
 pub fn format_param_value<P: Param>(param: &P) -> String {

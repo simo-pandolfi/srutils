@@ -17,12 +17,24 @@
 use std::sync::Arc;
 
 use nice_plug::context::gui::ParamSetter;
-use nice_plug::params::Params;
+use nice_plug::params::enums::EnumParamInner;
 use nice_plug::params::internals::ParamPtr;
+use nice_plug::params::{BoolParam, FloatParam, IntParam, ParamFlags, Params};
 
 use crate::access::{ParamReader, ParamWriter};
 use crate::key::ParamKey;
 use crate::table::{ParamRef, ParamTable, TableError};
+
+/// A parameter of the table with its nice-plug type, borrowed from the table:
+/// the widgets that take `P: Param` use it without `unsafe`. An `EnumParam<T>`
+/// arrives without its `T`, as nice-plug keeps it behind `ParamPtr`.
+#[derive(Clone, Copy)]
+pub enum NiceParam<'a> {
+    Float(&'a FloatParam),
+    Int(&'a IntParam),
+    Bool(&'a BoolParam),
+    Enum(&'a EnumParamInner),
+}
 
 /// A plugin's parameters by key.
 pub struct NiceParamTable {
@@ -66,6 +78,21 @@ impl NiceParamTable {
     /// interfaces.
     pub fn ptr(&self, p: ParamRef) -> ParamPtr {
         *self.table.handle(p)
+    }
+
+    /// The parameter `p` with its type, valid as long as the table.
+    pub fn param(&self, p: ParamRef) -> NiceParam<'_> {
+        // SAFETY: the pointers come from `param_map()` of `_params`, which the
+        // table owns; the references borrow the table, so they cannot outlive
+        // the parameters.
+        unsafe {
+            match self.ptr(p) {
+                ParamPtr::FloatParam(f) => NiceParam::Float(&*f),
+                ParamPtr::IntParam(i) => NiceParam::Int(&*i),
+                ParamPtr::BoolParam(b) => NiceParam::Bool(&*b),
+                ParamPtr::EnumParam(e) => NiceParam::Enum(&*e),
+            }
+        }
     }
 
     /// Reading and writing through `setter` (the editor's, for this frame).
@@ -114,6 +141,10 @@ impl ParamReader for NiceParamTable {
     fn name(&self, p: ParamRef) -> &str {
         unsafe { self.table.handle(p).name() }
     }
+
+    fn is_hidden(&self, p: ParamRef) -> bool {
+        unsafe { self.ptr(p).flags() }.contains(ParamFlags::HIDDEN)
+    }
 }
 
 /// Reading and writing a plugin's parameters for one frame.
@@ -149,6 +180,10 @@ impl ParamReader for NiceParams<'_> {
 
     fn name(&self, p: ParamRef) -> &str {
         self.table.name(p)
+    }
+
+    fn is_hidden(&self, p: ParamRef) -> bool {
+        self.table.is_hidden(p)
     }
 }
 

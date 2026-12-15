@@ -1941,6 +1941,7 @@ dependencies = [
  "nice-plug",
  "nice-plug-egui",
  "palette",
+ "srparams",
 ]
 
 [[package]]

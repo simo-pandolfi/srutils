@@ -6,8 +6,11 @@
 //! The part of the UI that does not depend on a toolkit (02/D27-A): shared by
 //! the egui rendering ([`crate::egui`]) and, later, by the terminal one.
 //!
-//! Today: how a widget shows its label and how large it is. The model of views
-//! and slots of srsynth (`srui::ui` there) joins this module later.
+//! Today: how a widget shows its label and how large it is, how a parameter is
+//! drawn and the layout items written in the code. The model of views and
+//! slots of srsynth (`srui::ui` there) joins this module later.
+
+use srparams::StaticKey;
 
 /// Where a widget's label goes (srsynth `RenderableLabelMode`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -34,4 +37,31 @@ pub enum WidgetDimension {
     Regular,
     /// Fits a compact row next to a knob.
     Compact,
+}
+
+/// How a parameter is drawn. The names of srsynth's `ParamRenderType`; only
+/// the kinds srui draws today, and no default: srsynth's `Text`, its default,
+/// comes with its widgets (03/D33-A).
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ParamRenderType {
+    /// Two-state pill switch: a parameter with two values (`step_count() ==
+    /// Some(1)`), its texts on the two sides.
+    DoubleSwitch,
+    /// Horizontal slider, any parameter.
+    SliderHorizontal,
+}
+
+/// A parameter of a layout written in the code: its key and how to draw it
+/// (in srsynth, `ConfigParamItem` read from TOML; 03/D32-A).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ParamItem {
+    pub key: StaticKey,
+    pub render: ParamRenderType,
+}
+
+impl ParamItem {
+    pub const fn new(key: StaticKey, render: ParamRenderType) -> Self {
+        Self { key, render }
+    }
 }

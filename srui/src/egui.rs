@@ -19,6 +19,8 @@
 //! - [`label`]: labels and value text.
 //! - [`slider`]: horizontal slider for any parameter.
 //! - [`switch`]: two-state pill switch, for a parameter or a plain `bool`.
+//! - [`param`]: a parameter drawn by key, with the widget of its
+//!   [`ParamRenderType`](crate::ui::ParamRenderType) (03/D32-A).
 //!
 //! Adapted from srsynth (`gui/`), with the host gestures fixed (02/D24-A):
 //! every value a widget writes is inside a `begin_set_parameter` /
@@ -27,6 +29,7 @@
 pub mod color;
 pub mod glow_coeff;
 pub mod label;
+pub mod param;
 pub mod slider;
 pub mod slot_colors;
 pub mod slot_layout;

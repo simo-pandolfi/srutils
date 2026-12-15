@@ -38,6 +38,9 @@ pub trait ParamReader {
     fn text_of(&self, p: ParamRef, normalized: f32) -> String;
     /// Name shown to the user.
     fn name(&self, p: ParamRef) -> &str;
+    /// Not shown to the host (nice-plug: `ParamFlags::HIDDEN`); a UI shows it
+    /// only where the host is absent, e.g. in a standalone (02/D20-A).
+    fn is_hidden(&self, p: ParamRef) -> bool;
 }
 
 /// Writing parameters inside host gestures.
