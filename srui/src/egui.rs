@@ -17,7 +17,8 @@
 //!   the theme and fixed sizes.
 //! - [`slot_style`]: the style of each widget kind and role.
 //! - [`label`]: labels and value text.
-//! - [`slider`]: horizontal slider for any parameter.
+//! - [`slider`], [`slider_vertical`]: sliders for any parameter, with or without
+//!   an enable parameter.
 //! - [`switch`]: on/off button, LED, two-state pill switch (also for a plain
 //!   `bool`).
 //! - [`led`]: a LED.
@@ -36,6 +37,7 @@ pub mod label;
 pub mod led;
 pub mod param;
 pub mod slider;
+pub mod slider_vertical;
 pub mod slot_colors;
 pub mod slot_layout;
 pub mod slot_metrics;

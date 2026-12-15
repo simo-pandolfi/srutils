@@ -12,7 +12,7 @@
 //! nothing.
 //!
 //! Present: the metrics of the widgets of this crate and of the slot frame.
-//! Knob, vertical slider and grid metrics come with their widgets and
+//! Knob and grid metrics come with their widgets and
 //! with the view and slot layout; srsynth's mod patch and mod matrix metrics
 //! stay in srsynth.
 
@@ -67,6 +67,20 @@ const HSLIDER_HANDLE_ROUNDING: f32 = 2.0;
 const HSLIDER_HANDLE_GLOW_RADIUS_STEP: f32 = 0.7;
 const HSLIDER_HANDLE_SHADOW_OFFSET_Y: f32 = 2.0;
 const HSLIDER_HANDLE_SHADOW_EXPAND: f32 = 1.0;
+
+// ── Vertical slider ──────────────────────────────────────────────────────────
+const VSLIDER_TRACK_WIDTH: f32 = 7.0;
+const VSLIDER_TRAVEL_HEIGHT: f32 = 100.0;
+const VSLIDER_TRACK_ROUNDING: u8 = 4;
+const VSLIDER_VALUE_FONT_SIZE: f32 = 10.0;
+const VSLIDER_TEXT_GAP: f32 = 4.0;
+const VSLIDER_GLOW_RADIUS_STEP: f32 = 1.0;
+const VSLIDER_HANDLE_W: f32 = 15.0;
+const VSLIDER_HANDLE_H: f32 = 6.0;
+const VSLIDER_HANDLE_ROUNDING: f32 = 2.0;
+const VSLIDER_HANDLE_GLOW_RADIUS_STEP: f32 = 0.8;
+const VSLIDER_HANDLE_SHADOW_OFFSET_Y: f32 = 2.0;
+const VSLIDER_HANDLE_SHADOW_EXPAND: f32 = 1.0;
 
 // ── Sliders ──────────────────────────────────────────────────────────────────
 const SLIDER_DRAG_MULTIPLIER_NORMAL: f32 = 1.0;
@@ -184,6 +198,26 @@ pub struct HSliderMetrics {
     pub handle_shadow_expand: f32,
 }
 
+/// Vertical slider.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct VSliderMetrics {
+    pub track_width: f32,
+    /// Height of the track: the travel of the handle, handle included.
+    pub travel_height: f32,
+    pub travel_rounding: u8,
+    pub handle_w: f32,
+    pub handle_h: f32,
+    /// Value text font size (in a row of its own below the track).
+    pub value_font_size: f32,
+    /// Between the track and the value, and between the value and the label.
+    pub text_gap: f32,
+    pub glow_radius_step: f32,
+    pub handle_rounding: f32,
+    pub handle_glow_radius_step: f32,
+    pub handle_shadow_offset_y: f32,
+    pub handle_shadow_expand: f32,
+}
+
 /// Buttons `−` and `+` of a numeric value. The standard ones are as high as
 /// egui's own widgets (`interact_size.y`).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -213,6 +247,7 @@ pub struct SlotMetrics {
     pub toggle: DoubleSwitchMetrics,
     pub slider: SliderMetrics,
     pub hslider: HSliderMetrics,
+    pub vslider: VSliderMetrics,
     pub button: ButtonMetrics,
 
     pub combo_font_size: f32,
@@ -327,6 +362,20 @@ impl SlotMetrics {
                 handle_glow_radius_step: HSLIDER_HANDLE_GLOW_RADIUS_STEP,
                 handle_shadow_offset_y: HSLIDER_HANDLE_SHADOW_OFFSET_Y,
                 handle_shadow_expand: HSLIDER_HANDLE_SHADOW_EXPAND,
+            },
+            vslider: VSliderMetrics {
+                track_width: VSLIDER_TRACK_WIDTH,
+                travel_height: VSLIDER_TRAVEL_HEIGHT,
+                travel_rounding: VSLIDER_TRACK_ROUNDING,
+                handle_w: VSLIDER_HANDLE_W,
+                handle_h: VSLIDER_HANDLE_H,
+                value_font_size: VSLIDER_VALUE_FONT_SIZE,
+                text_gap: VSLIDER_TEXT_GAP,
+                glow_radius_step: VSLIDER_GLOW_RADIUS_STEP,
+                handle_rounding: VSLIDER_HANDLE_ROUNDING,
+                handle_glow_radius_step: VSLIDER_HANDLE_GLOW_RADIUS_STEP,
+                handle_shadow_offset_y: VSLIDER_HANDLE_SHADOW_OFFSET_Y,
+                handle_shadow_expand: VSLIDER_HANDLE_SHADOW_EXPAND,
             },
             button: ButtonMetrics {
                 button_padding: BUTTON_PADDING,

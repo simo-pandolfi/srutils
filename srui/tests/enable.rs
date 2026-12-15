@@ -128,6 +128,11 @@ fn the_horizontal_slider_is_switched_by_the_right_button_only() {
 }
 
 #[test]
+fn the_vertical_slider_is_switched_by_the_right_button_only() {
+    slider_steps(ParamRenderType::SliderVertical, vec2(0.0, -4.0));
+}
+
+#[test]
 fn the_text_row_has_the_button_of_the_enable_parameter() {
     bench(
         ParamRenderType::Text,

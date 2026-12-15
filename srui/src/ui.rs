@@ -56,6 +56,8 @@ pub enum ParamRenderType {
     DoubleSwitch,
     /// Horizontal slider, any parameter.
     SliderHorizontal,
+    /// Vertical slider, any parameter, with value and label below it.
+    SliderVertical,
 }
 
 /// A parameter of a layout written in the code: its key and how to draw it

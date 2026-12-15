@@ -16,6 +16,7 @@ use crate::egui::gesture::is_bipolar;
 use crate::egui::slider::{
     render_slider_horizontal, render_slider_horizontal_with_bool, slider_core,
 };
+use crate::egui::slider_vertical::slider_vertical;
 use crate::egui::slot_style::CategoryWidgetStyles;
 use crate::egui::switch::{render_switch_double, render_switch_led};
 use crate::egui::text::{
@@ -33,6 +34,8 @@ use crate::ui::{ParamRenderType, RenderableLabelMode, WidgetDimension};
 ///   exactly `width` wide; otherwise the slider with its label on the left
 ///   (`render_slider_horizontal`, whose `Left` is the only label mode it
 ///   draws).
+/// - [`ParamRenderType::SliderVertical`]: the slider, its value and, with
+///   `label_mode` `Left` or `Below`, its label; `width` is the width of the cell.
 /// - [`ParamRenderType::DoubleSwitch`]: the switch, with the parameter's own
 ///   texts of its two values on the sides (`Off` / `On` for a `BoolParam`).
 /// - [`ParamRenderType::SingleSwitch`]: the LED; `width` is not used.
@@ -222,6 +225,17 @@ fn draw_as<P: Param>(ui: &mut Ui, param: &P, kind: Kind, a: &Args) -> Response {
             slider(ui, param, kind, a)
         }
         ParamRenderType::SliderHorizontal => slider(ui, param, kind, a),
+        ParamRenderType::SliderVertical => slider_vertical(
+            ui,
+            a.name,
+            param,
+            a.enable,
+            a.setter,
+            kind == Kind::Number { bipolar: true },
+            a.label_mode,
+            a.width,
+            &a.widgets.slider,
+        ),
     }
 }
 

@@ -18,16 +18,17 @@ use super::slot_colors::{DoubleSwitchColors, SingleSwitchColors, SliderColors, S
 use super::slot_layout::SlotLayout;
 use super::slot_metrics::{
     ButtonMetrics, DoubleSwitchMetrics, HSliderMetrics, SingleSwitchMetrics, SliderMetrics,
-    SlotMetrics, TextMetrics,
+    SlotMetrics, TextMetrics, VSliderMetrics,
 };
 use super::theme::{Theme, ThemeRole};
 
-/// Horizontal slider style.
+/// Style of the sliders, horizontal and vertical.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SliderStyle {
     pub colors: SliderColors,
     pub slider_metrics: SliderMetrics,
     pub hslider_metrics: HSliderMetrics,
+    pub vslider_metrics: VSliderMetrics,
     pub text_metrics: TextMetrics,
     pub label_color: Color32,
     pub left_margin: f32,
@@ -152,6 +153,7 @@ impl SlotStyle {
                     colors: c.slider,
                     slider_metrics: metrics.slider,
                     hslider_metrics: metrics.hslider,
+                    vslider_metrics: metrics.vslider,
                     text_metrics: metrics.text,
                     label_color: c.label,
                     left_margin: metrics.left_margin,

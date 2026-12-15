@@ -25,6 +25,8 @@ Development tags are pre-release tags `v0.1.0-dev.N`.
 
 ### Added
 
+- Vertical slider (plan 03, step 4b; `srui::egui::slider_vertical`), with or without an enable parameter, and
+  `ParamRenderType::SliderVertical`.
 - Enable parameters (plan 03, step 4b): `render_slider_horizontal_with_bool`, switched by a right click and grey while
   off; `render_text_number_with_bool`, with the on/off button in the row; `render_param_with_bool`, by key.
   `srui-testkit`: `Driver::right_click`, `Driver::drag_with`.

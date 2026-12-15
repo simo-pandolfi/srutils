@@ -20,6 +20,7 @@ use nice_plug::context::gui::GuiContext;
 use nice_plug::prelude::*;
 use nice_plug_egui::widgets::ParamSlider;
 use srui::egui::slider::render_slider_horizontal;
+use srui::egui::slider_vertical::render_slider_vertical;
 use srui::egui::slot_style::{SliderStyle, SlotStyle, SwitchStyle};
 use srui::egui::switch::{render_switch_double, render_switch_led, render_switch_single};
 use srui::egui::theme::{Theme, ThemeRole};
@@ -215,4 +216,39 @@ fn button_and_led_toggle_and_a_double_click_resets() {
         assert!(on.value(), "led: {led}");
         assert!(recorder.violations().is_empty());
     }
+}
+
+#[test]
+fn vertical_slider_goes_up_jumps_and_resets_inside_gestures() {
+    let recorder = Arc::new(Recorder::default());
+    let gui = GuiContext::new(recorder.clone());
+    let setter = gui.param_setter();
+    let group = IntParam::new("Group", 4, IntRange::Linear { min: 0, max: 31 });
+    let style = slider_style(&Theme::dark());
+
+    let rect = Cell::new(Rect::NOTHING);
+    let mut ui_fn = |ui: &mut Ui| {
+        let mode = RenderableLabelMode::Left;
+        rect.set(
+            render_slider_vertical(ui, "Group", &group, &setter, false, mode, 40.0, &style).rect,
+        );
+    };
+    let mut d = Driver::new();
+    d.frame(Vec::new(), &mut ui_fn);
+    let r = rect.get();
+    assert_eq!(r.size(), vec2(40.0, style.vslider_metrics.travel_height));
+
+    // A slow drag up, 1 point per frame: 40 % of the travel, about 12 steps,
+    // less the few points egui waits before a drag.
+    d.drag(r.center(), vec2(0.0, -1.0), 40, &mut ui_fn);
+    let v = group.value();
+    assert!((14..=17).contains(&v), "group = {v}");
+    d.wait(1.0, &mut ui_fn);
+
+    d.click(Pos2::new(r.center().x, r.min.y + 1.0), &mut ui_fn);
+    assert_eq!(group.value(), 31);
+    d.wait(1.0, &mut ui_fn);
+    d.double_click(Pos2::new(r.center().x, r.max.y - 1.0), &mut ui_fn);
+    assert_eq!(group.value(), 4);
+    assert!(recorder.violations().is_empty(), "{:?}", recorder.calls());
 }

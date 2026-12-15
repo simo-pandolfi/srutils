@@ -3,11 +3,11 @@
 //
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! Horizontal slider for any nice-plug parameter.
+//! Horizontal slider for any nice-plug parameter; the vertical one is in
+//! [`slider_vertical`](super::slider_vertical).
 //!
 //! Adapted from srsynth `gui/slider_widget.rs` (`render_slider_horizontal`,
-//! `render_slider_horizontal_with_bool`, `render_slider_horizontal_core`). Not
-//! yet here: the vertical slider.
+//! `render_slider_horizontal_with_bool`, `render_slider_horizontal_core`).
 //!
 //! Interaction:
 //! - drag: relative change, Shift fine, Ctrl coarse;
@@ -55,19 +55,26 @@ const VALUE_TEXT_HYSTERESIS_MARGIN: f32 = 6.0;
 /// Opacity of the value text of a disabled slider.
 const VALUE_TEXT_ALPHA_DISABLED: u8 = 140;
 /// Width of the border drawn around the track, in the fill color.
-const TRACK_BORDER_WIDTH: f32 = 0.75;
+pub(super) const TRACK_BORDER_WIDTH: f32 = 0.75;
 
 // ---- drawing (srsynth) --------------------------------------------------------
 
 /// Which side of the fill rect stays square (faces the handle).
 #[derive(Debug, Clone, Copy)]
-enum FlatSide {
+pub(super) enum FlatSide {
+    Top,
     Right,
     All,
 }
 
-fn fill_rounding(radius: u8, flat_side: FlatSide) -> CornerRadius {
+pub(super) fn fill_rounding(radius: u8, flat_side: FlatSide) -> CornerRadius {
     match flat_side {
+        FlatSide::Top => CornerRadius {
+            nw: 0,
+            ne: 0,
+            sw: radius,
+            se: radius,
+        },
         FlatSide::Right => CornerRadius {
             nw: radius,
             sw: radius,
@@ -94,28 +101,32 @@ fn inset_y(rect: Rect, inset: f32) -> Rect {
     )
 }
 
-fn draw_handle(
+/// Sizes of a handle, from the metrics of its slider.
+pub(super) struct HandleShape {
+    pub size: Vec2,
+    pub rounding: f32,
+    pub glow_radius_step: f32,
+    pub shadow_offset_y: f32,
+    pub shadow_expand: f32,
+}
+
+/// The handle; its line runs across the short side.
+pub(super) fn draw_handle(
     style: &SliderStyle,
+    shape: &HandleShape,
     painter: &Painter,
-    cx: f32,
-    cy: f32,
+    center: Pos2,
     hovered: bool,
     dragged: bool,
 ) {
     let c = &style.colors;
-    let m = &style.hslider_metrics;
-    let half_w = m.handle_w / 2.0;
-    let half_h = m.handle_h / 2.0;
-    let handle = Rect::from_min_max(
-        Pos2::new(cx - half_w, cy - half_h),
-        Pos2::new(cx + half_w, cy + half_h),
-    );
+    let handle = Rect::from_center_size(center, shape.size);
 
     // Drop shadow.
     let shadow = handle
-        .translate(Vec2::new(0.0, m.handle_shadow_offset_y))
-        .expand(m.handle_shadow_expand);
-    painter.rect_filled(shadow, m.handle_rounding, c.handle_shadow);
+        .translate(Vec2::new(0.0, shape.shadow_offset_y))
+        .expand(shape.shadow_expand);
+    painter.rect_filled(shadow, shape.rounding, c.handle_shadow);
 
     // Glow, outermost first.
     if hovered || dragged {
@@ -127,10 +138,10 @@ fn draw_handle(
             .enumerate()
             .rev()
         {
-            let expand = m.handle_glow_radius_step * (i + 1) as f32;
+            let expand = shape.glow_radius_step * (i + 1) as f32;
             painter.rect_filled(
                 handle.expand(expand),
-                m.handle_rounding + expand,
+                shape.rounding + expand,
                 Color32::from_rgba_unmultiplied(g.r(), g.g(), g.b(), w as u8),
             );
         }
@@ -143,10 +154,10 @@ fn draw_handle(
     } else {
         c.handle_normal
     };
-    painter.rect_filled(handle, m.handle_rounding, fill);
+    painter.rect_filled(handle, shape.rounding, fill);
     painter.rect_stroke(
         handle,
-        m.handle_rounding,
+        shape.rounding,
         Stroke::new(1.0, c.handle_border),
         StrokeKind::Outside,
     );
@@ -156,13 +167,12 @@ fn draw_handle(
     } else {
         c.handle_line
     };
-    painter.line_segment(
-        [
-            Pos2::new(cx - half_w + 1.0, cy),
-            Pos2::new(cx + half_w - 1.0, cy),
-        ],
-        Stroke::new(1.0, line),
-    );
+    let half = if shape.size.x < shape.size.y {
+        Vec2::new(shape.size.x / 2.0 - 1.0, 0.0)
+    } else {
+        Vec2::new(0.0, shape.size.y / 2.0 - 1.0)
+    };
+    painter.line_segment([center - half, center + half], Stroke::new(1.0, line));
 }
 
 fn draw_fill_glow(
@@ -287,7 +297,7 @@ pub fn render_slider_horizontal_core<P: Param>(
 }
 
 /// Colors of the track and of the fill.
-fn track_and_fill(
+pub(super) fn track_and_fill(
     c: &SliderColors,
     enabled: bool,
     hovered: bool,
@@ -309,7 +319,7 @@ fn track_and_fill(
 }
 
 /// Sensitivity of the drag for the keys held: Shift fine, Ctrl coarse.
-fn drag_multiplier(ui: &Ui, m: &SliderMetrics) -> f32 {
+pub(super) fn drag_multiplier(ui: &Ui, m: &SliderMetrics) -> f32 {
     ui.input(|i| {
         if i.modifiers.shift {
             m.drag_multiplier_fine
@@ -417,7 +427,15 @@ pub(crate) fn slider_core<P: Param>(
         }
     }
 
-    draw_handle(style, &painter, hx, rect.center().y, hovered, dragged);
+    let handle = HandleShape {
+        size: Vec2::new(m.handle_w, m.handle_h),
+        rounding: m.handle_rounding,
+        glow_radius_step: m.handle_glow_radius_step,
+        shadow_offset_y: m.handle_shadow_offset_y,
+        shadow_expand: m.handle_shadow_expand,
+    };
+    let center = Pos2::new(hx, rect.center().y);
+    draw_handle(style, &handle, &painter, center, hovered, dragged);
 
     // ── Value text: right end, or left end when the handle covers it ─────
     let half_handle = m.handle_w / 2.0;
@@ -473,7 +491,7 @@ pub(crate) fn slider_core<P: Param>(
 }
 
 /// Value text, dimmed while the parameter is disabled.
-fn value_color(c: &SliderColors, enabled: bool) -> Color32 {
+pub(super) fn value_color(c: &SliderColors, enabled: bool) -> Color32 {
     let t = c.value_text;
     let alpha = if enabled {
         255
