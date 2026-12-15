@@ -133,6 +133,37 @@ fn the_vertical_slider_is_switched_by_the_right_button_only() {
 }
 
 #[test]
+fn the_led_of_a_knob_takes_the_clicks_and_not_the_drags() {
+    let knob = ParamRenderType::KnobMedium;
+    bench(knob, RenderableLabelMode::Hidden, |d, r, ui_fn, p, rec| {
+        // The center of the circles is a little below that of the paint area.
+        let led = r.center() + vec2(0.0, r.height() * 0.1);
+        d.click(led, &mut *ui_fn);
+        assert!(!p.on.value());
+        assert_eq!(rec.calls(), gesture("Enabled"));
+        d.wait(1.0, &mut *ui_fn);
+
+        // A click on the body writes nothing.
+        d.click(led + vec2(15.0, 0.0), &mut *ui_fn);
+        assert_eq!(rec.calls().len(), 3);
+        d.wait(1.0, &mut *ui_fn);
+
+        // A drag that starts on the LED turns the knob: 40 points up at 0.005
+        // each are 0.2 of a travel of 2, less the points egui waits.
+        d.drag(led, vec2(0.0, -2.0), 20, &mut *ui_fn);
+        let v = p.amount.value();
+        assert!((0.3..=0.4).contains(&v), "{v}");
+        assert!(!p.on.value());
+
+        // From off, the first click turns it on (the default), the second
+        // leaves it there.
+        d.wait(1.0, &mut *ui_fn);
+        d.double_click(led, &mut *ui_fn);
+        assert!(p.on.value());
+    });
+}
+
+#[test]
 fn the_text_row_has_the_button_of_the_enable_parameter() {
     bench(
         ParamRenderType::Text,

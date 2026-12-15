@@ -3,8 +3,8 @@
 //
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! A LED (srsynth `gui/led_widget.rs`): used by the LED switch and, later, by
-//! the knob with an enable parameter.
+//! A LED (srsynth `gui/led_widget.rs`): used by the LED switch and by the
+//! knob with an enable parameter.
 
 use ::egui::{Color32, Painter, Pos2};
 

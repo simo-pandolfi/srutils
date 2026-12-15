@@ -12,7 +12,7 @@
 //! quiet inside egui closures that also capture the editor.
 //!
 //! Present: the colors of the widgets of this crate and of the slot frame.
-//! The knob and segmented switch colors come with their widgets; srsynth's profiler and mod matrix colors stay in srsynth.
+//! The segmented switch colors come with its widget; srsynth's profiler and mod matrix colors stay in srsynth.
 
 use ::egui::Color32;
 
@@ -100,6 +100,24 @@ pub struct SliderColors {
     pub disabled_line: Color32,
 }
 
+/// Knob, and the LED of its enable parameter.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct KnobColors {
+    pub indicator: Color32,
+    pub tick: Color32,
+    pub body_fill: Color32,
+    pub body_border: Color32,
+    pub track_normal: Color32,
+    pub track_hover: Color32,
+    pub track_disabled: Color32,
+    pub track_disabled_hover: Color32,
+    pub fill_normal: Color32,
+    pub fill_dragged: Color32,
+    pub fill_disabled: Color32,
+    pub fill_disabled_dragged: Color32,
+    pub led: LedColors,
+}
+
 /// A titled sub-section block inside a slot.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SubsectionColors {
@@ -118,11 +136,12 @@ pub struct SlotFrameColors {
     pub title: Color32,
 }
 
-/// Slider and text colors of one [`ThemeRole`]. A widget reads the entry of
+/// Slider, knob and text colors of one [`ThemeRole`]. A widget reads the entry of
 /// its own role through [`SlotColors::category`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CategoryColors {
     pub slider: SliderColors,
+    pub knob: KnobColors,
     /// Parameter label (slider and knob labels).
     pub label: Color32,
     /// Value text.
@@ -138,6 +157,7 @@ impl CategoryColors {
     /// slider needs it to pick its glow style.
     fn from_category_theme(c: &CategoryTheme, is_dark: bool) -> Self {
         let s = &c.slider;
+        let k = &c.knob;
         Self {
             slider: SliderColors {
                 is_dark,
@@ -161,6 +181,21 @@ impl CategoryColors {
                 value_text: s.value_text,
                 disabled_line: s.disabled_line,
             },
+            knob: KnobColors {
+                indicator: k.indicator,
+                tick: k.tick,
+                body_fill: k.body_fill,
+                body_border: k.body_border,
+                track_normal: k.track_normal,
+                track_hover: k.track_hover,
+                track_disabled: k.track_disabled,
+                track_disabled_hover: k.track_disabled_hover,
+                fill_normal: k.fill_normal,
+                fill_dragged: k.fill_dragged,
+                fill_disabled: k.fill_disabled,
+                fill_disabled_dragged: k.fill_disabled_dragged,
+                led: LedColors::from_theme(&k.led),
+            },
             label: c.text.label_color,
             value: c.text.value_color,
             enabled: c.text.enabled_color,
@@ -174,7 +209,7 @@ impl CategoryColors {
 pub struct SlotColors {
     /// Header and diagnostic text.
     pub text: TextColors,
-    /// Slider and text colors, one entry per role (see [`SlotColors::category`]).
+    /// Slider, knob and text colors, one entry per role (see [`SlotColors::category`]).
     pub categories: [CategoryColors; ThemeRole::COUNT],
     pub subsection: SubsectionColors,
     pub frame: SlotFrameColors,
@@ -189,7 +224,7 @@ impl Default for SlotColors {
 }
 
 impl SlotColors {
-    /// Slider and text colors of a role.
+    /// Slider, knob and text colors of a role.
     pub fn category(&self, role: ThemeRole) -> &CategoryColors {
         &self.categories[role.index()]
     }

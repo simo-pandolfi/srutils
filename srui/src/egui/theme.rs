@@ -11,15 +11,15 @@
 //! [`SlotLayout`](super::slot_layout::SlotLayout)) when it changes, and widgets
 //! read only those, through [`SlotStyle`](super::slot_style::SlotStyle).
 //!
-//! Slider, text and (later) knob colors depend on the widget's [`ThemeRole`]
+//! Slider, knob and text colors depend on the widget's [`ThemeRole`]
 //! (03/D24-B): `Main` for ordinary parameters, `Modulation` for modulation
 //! amounts. Each role has one Oklch hue per theme; every slider color is
 //! derived from it through the theme's [`ColorRecipe`], so the two roles get
 //! the same lightness and chroma.
 //!
 //! Present: what the widgets of this crate use, plus slot frame, sub-section
-//! and header colors for the slot layout. The knob and segmented switch
-//! themes come with their widgets. srsynth's top bar, profiler
+//! and header colors for the slot layout. The segmented switch theme
+//! comes with its widget. srsynth's top bar, profiler
 //! and mod matrix themes stay in srsynth.
 
 use ::egui::{Color32, Context, CornerRadius, Margin, vec2};
@@ -175,6 +175,24 @@ impl LedTheme {
             led_on: Color32::from_rgb(0, 255, 0),
             led_off: Color32::from_gray(60),
             led_border_normal: Color32::from_gray(120),
+        }
+    }
+
+    /// Red, dark theme.
+    pub fn dark_red() -> Self {
+        Self {
+            led_on: Color32::from_rgb(255, 30, 30),
+            led_off: Color32::from_rgb(70, 25, 25),
+            led_border_normal: Color32::from_gray(120),
+        }
+    }
+
+    /// Red, light theme.
+    pub fn light_red() -> Self {
+        Self {
+            led_on: Color32::from_rgb(220, 30, 30),
+            led_off: Color32::from_rgb(200, 170, 170),
+            led_border_normal: Color32::from_rgb(160, 165, 180),
         }
     }
 
@@ -343,6 +361,66 @@ impl SliderTheme {
     }
 }
 
+/// Body of every knob, dark theme.
+const DARK_KNOB_BODY: Color32 = Color32::from_rgb(40, 45, 55);
+/// Body of every knob, light theme.
+const LIGHT_KNOB_BODY: Color32 = Color32::from_rgb(226, 222, 210);
+
+/// Knob (srsynth `KnobTheme`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct KnobTheme {
+    pub indicator: Color32,
+    /// Mark of the default value of a bipolar knob.
+    pub tick: Color32,
+
+    pub body_fill: Color32,
+    pub body_border: Color32,
+
+    pub fill_normal: Color32,
+    pub fill_dragged: Color32,
+    pub fill_disabled: Color32,
+    pub fill_disabled_dragged: Color32,
+
+    /// The track is grey, not of the role's hue.
+    pub track_normal: Color32,
+    pub track_hover: Color32,
+    pub track_disabled: Color32,
+    pub track_disabled_hover: Color32,
+
+    /// LED of the enable parameter.
+    pub led: LedTheme,
+}
+
+impl KnobTheme {
+    /// The colors of `base_color` through `recipe` (srsynth `KnobTheme::new`).
+    pub fn new(
+        base_color: Color32,
+        recipe: &ColorRecipe,
+        body_fill: Color32,
+        led: LedTheme,
+    ) -> Self {
+        let (fill_normal, fill_dragged) = fill_variants(base_color, recipe);
+        let (fill_disabled, fill_disabled_dragged) = fill_grey(recipe);
+        let (track_disabled, track_disabled_hover) = track_grey(recipe);
+        let grey = |g: f32| Color32::from_gray((255.0 * g) as u8);
+        Self {
+            indicator: fill_dragged,
+            tick: fill_normal,
+            body_fill,
+            body_border: oklch_adjust(base_color, recipe.body_border_dl, recipe.body_border_ck),
+            fill_normal,
+            fill_dragged,
+            fill_disabled,
+            fill_disabled_dragged,
+            track_normal: grey(recipe.track_normal_g),
+            track_hover: grey(recipe.track_hover_g),
+            track_disabled,
+            track_disabled_hover,
+            led,
+        }
+    }
+}
+
 /// Text colors that depend on the role.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CategoryTextTheme {
@@ -356,11 +434,11 @@ pub struct CategoryTextTheme {
     pub disabled_color: Color32,
 }
 
-/// Colors of every role-dependent widget kind for one role. The knob theme
-/// joins with the knob widget.
+/// Colors of every role-dependent widget kind for one role.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CategoryTheme {
     pub slider: SliderTheme,
+    pub knob: KnobTheme,
     pub text: CategoryTextTheme,
 }
 
@@ -423,7 +501,7 @@ pub struct Theme {
     pub subsection: SubSectionTheme,
     pub single_switch: SingleSwitchTheme,
     pub double_switch: DoubleSwitchTheme,
-    /// Slider and text colors, one entry per [`ThemeRole`] (see
+    /// Slider, knob and text colors, one entry per [`ThemeRole`] (see
     /// [`Theme::category`]).
     pub categories: [CategoryTheme; ThemeRole::COUNT],
     /// Role-independent text colors (header, errors).
@@ -441,6 +519,12 @@ impl Theme {
     pub fn dark() -> Self {
         let main = CategoryTheme {
             slider: SliderTheme::dark_main(),
+            knob: KnobTheme::new(
+                dark_main_base(),
+                &DARK_RECIPE,
+                DARK_KNOB_BODY,
+                LedTheme::dark_green(),
+            ),
             text: CategoryTextTheme {
                 value_color: DARK_TEXT_COLOR,
                 label_color: Color32::LIGHT_GRAY,
@@ -450,6 +534,12 @@ impl Theme {
         };
         let modulation = CategoryTheme {
             slider: SliderTheme::dark_modulation(),
+            knob: KnobTheme::new(
+                dark_modulation_base(),
+                &DARK_RECIPE,
+                DARK_KNOB_BODY,
+                LedTheme::dark_red(),
+            ),
             text: CategoryTextTheme {
                 value_color: DARK_TEXT_COLOR,
                 label_color: DARK_TEXT_COLOR,
@@ -527,6 +617,12 @@ impl Theme {
     pub fn light() -> Self {
         let main = CategoryTheme {
             slider: SliderTheme::light_main(),
+            knob: KnobTheme::new(
+                light_main_base(),
+                &LIGHT_RECIPE,
+                LIGHT_KNOB_BODY,
+                LedTheme::light_green(),
+            ),
             text: CategoryTextTheme {
                 value_color: LIGHT_TEXT_COLOR,
                 label_color: Color32::from_rgb(31, 41, 55),
@@ -536,6 +632,12 @@ impl Theme {
         };
         let modulation = CategoryTheme {
             slider: SliderTheme::light_modulation(),
+            knob: KnobTheme::new(
+                light_modulation_base(),
+                &LIGHT_RECIPE,
+                LIGHT_KNOB_BODY,
+                LedTheme::light_red(),
+            ),
             text: CategoryTextTheme {
                 value_color: LIGHT_TEXT_COLOR,
                 label_color: LIGHT_MODULATION_TEXT_COLOR,
@@ -622,7 +724,7 @@ impl Theme {
         self.kind == ThemeKind::Dark
     }
 
-    /// Slider and text colors of a role.
+    /// Slider, knob and text colors of a role.
     pub fn category(&self, role: ThemeRole) -> &CategoryTheme {
         &self.categories[role.index()]
     }
@@ -691,13 +793,17 @@ fn categories_from(
 /// (`*_g`: fraction of white). A light theme mirrors the dark one with the
 /// signs of the interaction steps inverted.
 ///
-/// The recipe steps of the knob border and of the segmented switch join with
-/// their widgets (srsynth `body_border_*`, `segment_*`).
+/// The recipe steps of the segmented switch join with its widget (srsynth
+/// `segment_*`).
 #[derive(Debug, Clone, Copy)]
 pub struct ColorRecipe {
     /// BASE lightness and chroma, common to every role of the theme.
     base_l: f32,
     base_c: f32,
+
+    /// Border of the knob body: step from BASE.
+    body_border_dl: f32,
+    body_border_ck: f32,
 
     /// Fill, normal: step from BASE.
     fill_normal_dl: f32,
@@ -715,6 +821,9 @@ pub struct ColorRecipe {
     /// Track, hover: step from the normal track.
     track_hover_dl: f32,
     track_hover_ck: f32,
+    /// Track of the knob, normal and hover: greys.
+    track_normal_g: f32,
+    track_hover_g: f32,
     /// Track, disabled and disabled hover: greys.
     track_disabled_g: f32,
     track_disabled_hover_g: f32,
@@ -744,6 +853,9 @@ pub const DARK_RECIPE: ColorRecipe = ColorRecipe {
     base_l: 0.79,
     base_c: 0.125,
 
+    body_border_dl: -0.40,
+    body_border_ck: 0.50,
+
     fill_normal_dl: -0.033,
     fill_normal_ck: 1.169,
     fill_dragged_dl: 0.076,
@@ -755,6 +867,8 @@ pub const DARK_RECIPE: ColorRecipe = ColorRecipe {
     track_ck: 0.501,
     track_hover_dl: 0.07,
     track_hover_ck: 1.208,
+    track_normal_g: 0.48,
+    track_hover_g: 0.55,
     track_disabled_g: 0.30,
     track_disabled_hover_g: 0.38,
 
@@ -776,6 +890,9 @@ pub const LIGHT_RECIPE: ColorRecipe = ColorRecipe {
     base_l: 0.64,
     base_c: 0.108,
 
+    body_border_dl: 0.14,
+    body_border_ck: 0.22,
+
     fill_normal_dl: -0.013,
     fill_normal_ck: 0.972,
     fill_dragged_dl: -0.094,
@@ -787,6 +904,8 @@ pub const LIGHT_RECIPE: ColorRecipe = ColorRecipe {
     track_ck: 0.528,
     track_hover_dl: -0.046,
     track_hover_ck: 1.211,
+    track_normal_g: 0.70,
+    track_hover_g: 0.55,
     track_disabled_g: 0.85,
     track_disabled_hover_g: 0.75,
 

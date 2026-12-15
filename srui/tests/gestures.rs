@@ -19,6 +19,7 @@ use egui::{Pos2, Rect, Ui, vec2};
 use nice_plug::context::gui::GuiContext;
 use nice_plug::prelude::*;
 use nice_plug_egui::widgets::ParamSlider;
+use srui::egui::knob::{KnobSize, render_knob};
 use srui::egui::slider::render_slider_horizontal;
 use srui::egui::slider_vertical::render_slider_vertical;
 use srui::egui::slot_style::{SliderStyle, SlotStyle, SwitchStyle};
@@ -249,6 +250,40 @@ fn vertical_slider_goes_up_jumps_and_resets_inside_gestures() {
     assert_eq!(group.value(), 31);
     d.wait(1.0, &mut ui_fn);
     d.double_click(Pos2::new(r.center().x, r.max.y - 1.0), &mut ui_fn);
+    assert_eq!(group.value(), 4);
+    assert!(recorder.violations().is_empty(), "{:?}", recorder.calls());
+}
+
+#[test]
+fn knob_turns_a_stepped_parameter_every_20_points_and_resets() {
+    let recorder = Arc::new(Recorder::default());
+    let gui = GuiContext::new(recorder.clone());
+    let setter = gui.param_setter();
+    let group = IntParam::new("Group", 4, IntRange::Linear { min: 0, max: 31 });
+    let slot = SlotStyle::from_theme(&Theme::light(), 300.0);
+    let style = slot.widgets(ThemeRole::Main).knob;
+    let width = style.metrics.slot_width(KnobSize::Large);
+
+    let rect = Cell::new(Rect::NOTHING);
+    let mut ui_fn = |ui: &mut Ui| {
+        let (size, mode) = (KnobSize::Large, RenderableLabelMode::Above);
+        rect.set(
+            render_knob(
+                ui, "Group", &group, &setter, size, false, mode, width, &style,
+            )
+            .rect,
+        );
+    };
+    let mut d = Driver::new();
+    d.frame(Vec::new(), &mut ui_fn);
+    let r = rect.get();
+
+    // 70 points up, a point per frame: 3 steps and a half, less the few points
+    // egui waits before a drag.
+    d.drag(r.center(), vec2(0.0, -1.0), 70, &mut ui_fn);
+    assert_eq!(group.value(), 7);
+    d.wait(1.0, &mut ui_fn);
+    d.double_click(r.center(), &mut ui_fn);
     assert_eq!(group.value(), 4);
     assert!(recorder.violations().is_empty(), "{:?}", recorder.calls());
 }

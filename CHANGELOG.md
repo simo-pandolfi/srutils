@@ -25,6 +25,9 @@ Development tags are pre-release tags `v0.1.0-dev.N`.
 
 ### Added
 
+- Knob (plan 03, step 4b; `srui::egui::knob`), in three sizes, with or without an enable parameter (the LED at its
+  center), and `ParamRenderType::{KnobSmall, KnobMedium, KnobLarge}`. From srsynth, with the gesture opened before the
+  first value of a drag. Themes: `KnobTheme`, one per role.
 - Vertical slider (plan 03, step 4b; `srui::egui::slider_vertical`), with or without an enable parameter, and
   `ParamRenderType::SliderVertical`.
 - Enable parameters (plan 03, step 4b): `render_slider_horizontal_with_bool`, switched by a right click and grey while

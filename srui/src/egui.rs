@@ -22,6 +22,7 @@
 //! - [`switch`]: on/off button, LED, two-state pill switch (also for a plain
 //!   `bool`).
 //! - [`led`]: a LED.
+//! - [`knob`]: knob for any parameter, with or without an enable parameter.
 //! - [`text`]: value with `−` and `+` buttons, combo box of the values.
 //! - [`param`]: a parameter drawn by key, with the widget of its
 //!   [`ParamRenderType`](crate::ui::ParamRenderType) (03/D32-A).
@@ -33,6 +34,7 @@
 pub mod color;
 pub(crate) mod gesture;
 pub mod glow_coeff;
+pub mod knob;
 pub mod label;
 pub mod led;
 pub mod param;

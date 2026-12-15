@@ -58,6 +58,12 @@ pub enum ParamRenderType {
     SliderHorizontal,
     /// Vertical slider, any parameter, with value and label below it.
     SliderVertical,
+    /// Small knob, any parameter, with its value and its label.
+    KnobSmall,
+    /// Medium knob.
+    KnobMedium,
+    /// Large knob.
+    KnobLarge,
 }
 
 /// A parameter of a layout written in the code: its key and how to draw it

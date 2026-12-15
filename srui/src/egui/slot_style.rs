@@ -8,17 +8,21 @@
 //! A [`SlotStyle`] joins the fixed sizes ([`SlotMetrics`]), the color snapshot
 //! ([`SlotColors`]) and the shape values ([`SlotLayout`]), and pre-assembles
 //! one style per widget kind and per [`ThemeRole`]. A widget takes only its
-//! own style ([`SliderStyle`], [`SwitchStyle`], [`TextParamStyle`]), never the theme.
+//! own style ([`SliderStyle`], [`KnobStyle`], [`SwitchStyle`],
+//! [`TextParamStyle`]), never the theme.
 //!
-//! The knob style and the segmented switch colors join with their widgets.
+//! The segmented switch colors join with its widget.
 
 use ::egui::Color32;
 
-use super::slot_colors::{DoubleSwitchColors, SingleSwitchColors, SliderColors, SlotColors};
+use super::glow_coeff::N_GLOW_ALPHA_WEIGHTS;
+use super::slot_colors::{
+    DoubleSwitchColors, KnobColors, SingleSwitchColors, SliderColors, SlotColors,
+};
 use super::slot_layout::SlotLayout;
 use super::slot_metrics::{
-    ButtonMetrics, DoubleSwitchMetrics, HSliderMetrics, SingleSwitchMetrics, SliderMetrics,
-    SlotMetrics, TextMetrics, VSliderMetrics,
+    ButtonMetrics, DoubleSwitchMetrics, HSliderMetrics, KnobMetrics, SingleSwitchMetrics,
+    SliderMetrics, SlotMetrics, TextMetrics, VSliderMetrics,
 };
 use super::theme::{Theme, ThemeRole};
 
@@ -33,6 +37,18 @@ pub struct SliderStyle {
     pub label_color: Color32,
     pub left_margin: f32,
     pub right_margin: f32,
+}
+
+/// Knob style.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct KnobStyle {
+    pub colors: KnobColors,
+    pub metrics: KnobMetrics<N_GLOW_ALPHA_WEIGHTS>,
+    pub label_color: Color32,
+    /// Value text.
+    pub text_color: Color32,
+    /// Label and value.
+    pub label_font_size: f32,
 }
 
 /// Switch style: on/off button, LED, two-state pill. The segmented switch adds
@@ -93,6 +109,7 @@ pub struct TextParamStyle {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CategoryWidgetStyles {
     pub slider: SliderStyle,
+    pub knob: KnobStyle,
     pub switch: SwitchStyle,
     pub text: TextParamStyle,
 }
@@ -158,6 +175,13 @@ impl SlotStyle {
                     label_color: c.label,
                     left_margin: metrics.left_margin,
                     right_margin: metrics.right_margin,
+                },
+                knob: KnobStyle {
+                    colors: c.knob,
+                    metrics: metrics.knob,
+                    label_color: c.label,
+                    text_color: c.value,
+                    label_font_size: metrics.text.label_font_size,
                 },
                 switch: SwitchStyle {
                     single_colors: colors.single_switch,

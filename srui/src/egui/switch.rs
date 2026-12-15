@@ -37,7 +37,7 @@ use crate::ui::{RenderableLabelMode, WidgetDimension};
 
 /// Click: the other state. Double-click: default value. Each write is a
 /// complete gesture.
-fn toggle_on_click<P: Param>(response: &Response, param: &P, setter: &ParamSetter) {
+pub(super) fn toggle_on_click<P: Param>(response: &Response, param: &P, setter: &ParamSetter) {
     let target = if response.double_clicked() {
         // Before clicked(): egui reports both on the second click.
         param.default_normalized_value()

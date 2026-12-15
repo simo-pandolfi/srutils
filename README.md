@@ -5,7 +5,7 @@ git tag.
 
 | Crate | Contents |
 |---|---|
-| `srui` | UI for nice-plug plugins, with the structure of srsynth's GUI: Oklch themes (light and dark, one hue per color role), slot colors, metrics and styles, text widgets (number with − and +, combo box), on/off button, LED, two-state switch, horizontal and vertical sliders for any parameter, with an optional enable parameter, every value written inside a host gesture; parameters drawn by key (`render_param`, with srparams). |
+| `srui` | UI for nice-plug plugins, with the structure of srsynth's GUI: Oklch themes (light and dark, one hue per color role), slot colors, metrics and styles, text widgets (number with − and +, combo box), on/off button, LED, two-state switch, knob, horizontal and vertical sliders for any parameter, with an optional enable parameter, every value written inside a host gesture; parameters drawn by key (`render_param`, with srparams). |
 | `srparams` | Parameters by key (module, index, name) instead of by plugin library: the id convention (`vco[1].waveform`, `vcf.cutoff`) and its checks for tests, a table of the parameters built once, neutral `ParamReader` and `ParamWriter` with host gestures, and the nice-plug adapter (feature `nice-plug`, on by default). With the feature `derive` (on by default), `#[derive(SrParams)]`: nice-plug parameters whose ids come from the module structure, and keys checked by the compiler. |
 | `srparams-derive` | The procedural macro behind `srparams::SrParams`; not used directly. |
 | `srui-testkit` | For `[dev-dependencies]`: egui without a window driven by a simulated mouse, and a `GuiContext` that records the host gestures and reports the values written outside one. It does not depend on `srui`. |

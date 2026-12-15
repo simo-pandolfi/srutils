@@ -12,11 +12,11 @@
 //! nothing.
 //!
 //! Present: the metrics of the widgets of this crate and of the slot frame.
-//! Knob and grid metrics come with their widgets and
-//! with the view and slot layout; srsynth's mod patch and mod matrix metrics
+//! Grid metrics come with the view and slot layout; srsynth's mod patch and mod matrix metrics
 //! stay in srsynth.
 
 use super::glow_coeff::{GLOW_ALPHA_WEIGHTS_6, N_GLOW_ALPHA_WEIGHTS};
+use super::knob::KnobSize;
 
 // ── Layout: margins and label ────────────────────────────────────────────────
 const LEFT_MARGIN: f32 = 1.0; // before the label
@@ -82,6 +82,52 @@ const VSLIDER_HANDLE_GLOW_RADIUS_STEP: f32 = 0.8;
 const VSLIDER_HANDLE_SHADOW_OFFSET_Y: f32 = 2.0;
 const VSLIDER_HANDLE_SHADOW_EXPAND: f32 = 1.0;
 
+// ── Knob: slot (bounding box with the label) and paint area ──────────────────
+const KNOB_SLOT_SMALL_W: f32 = 55.0;
+const KNOB_SLOT_SMALL_H: f32 = 75.0;
+const KNOB_SLOT_MEDIUM_W: f32 = 90.0;
+const KNOB_SLOT_MEDIUM_H: f32 = 90.0;
+const KNOB_SLOT_LARGE_W: f32 = 135.0;
+const KNOB_SLOT_LARGE_H: f32 = 135.0;
+const KNOB_SLOT_H_SPACING: f32 = 4.0;
+const KNOB_SMALL_SIZE: f32 = 50.0;
+const KNOB_MEDIUM_SIZE: f32 = 80.0;
+const KNOB_LARGE_SIZE: f32 = 120.0;
+const KNOB_LABEL_HEIGHT: f32 = 14.0;
+const KNOB_LABEL_SPACING: f32 = 2.0;
+const KNOB_VALUE_AREA_HEIGHT: f32 = 8.0;
+const KNOB_ITEM_SPACING: f32 = 2.0;
+
+// ── Knob: geometry, as fractions of the paint area ───────────────────────────
+const KNOB_RADIUS_FACTOR: f32 = 0.39;
+const KNOB_HEIGHT_FACTOR: f32 = 0.8;
+const KNOB_CENTER_Y_OFFSET: f32 = 0.1; // of the height
+const KNOB_BODY_RADIUS_FACTOR: f32 = 0.27;
+const KNOB_BODY_BORDER_WIDTH: f32 = 1.3; // ×2, ×3, ×4 for the three sizes
+const KNOB_TRACK_THICKNESS: f32 = 2.0;
+const KNOB_VALUE_THICKNESS: f32 = 2.0;
+const KNOB_INDICATOR_THICKNESS: f32 = 2.0;
+const KNOB_INDICATOR_LENGTH_FACTOR: f32 = 0.95; // of the body radius
+const KNOB_INDICATOR_START_FACTOR: f32 = 0.333; // of the body radius
+const KNOB_BIPOLAR_TICK_INNER_FACTOR: f32 = 0.9; // of the radius
+const KNOB_BIPOLAR_TICK_OUTER_FACTOR: f32 = 1.1; // of the radius
+const KNOB_GLOW_RADIUS_STEP: f32 = 0.6;
+const KNOB_GLOW_INNER_LAYERS: usize = 3;
+const KNOB_GLOW_INNER_RADIUS_STEP: f32 = 0.6;
+
+// ── Knob: LED of the enable parameter ────────────────────────────────────────
+const KNOB_LED_SIZE_FACTOR: f32 = 0.09;
+const KNOB_LED_SIZE_MIN: f32 = 3.5;
+const KNOB_LED_GLOW_OFFSET: f32 = 2.0;
+const KNOB_LED_BORDER_WIDTH: f32 = 0.5;
+
+// ── Knob: drag ───────────────────────────────────────────────────────────────
+const KNOB_DRAG_SENSITIVITY: f32 = 0.005; // normalized change per point
+const KNOB_DRAG_SENSITIVITY_FINE: f32 = 0.002; // Shift held
+const KNOB_DRAG_SENSITIVITY_COARSE: f32 = 0.010; // Ctrl held
+const KNOB_DRAG_PX_PER_STEP: f32 = 20.0; // stepped parameters
+const KNOB_DRAG_PX_PER_STEP_FINE: f32 = 40.0; // stepped parameters, Shift held
+
 // ── Sliders ──────────────────────────────────────────────────────────────────
 const SLIDER_DRAG_MULTIPLIER_NORMAL: f32 = 1.0;
 const SLIDER_DRAG_MULTIPLIER_FINE: f32 = 0.25; // Shift held
@@ -100,8 +146,8 @@ const BUTTON_FONT_SIZE_COMPACT: f32 = 10.0;
 /// Horizontal spacing between compact columns.
 pub const COMPACT_WIDGET_SPACING: f32 = 4.0;
 /// Width of the widest knob slot that can pair with compact widgets
-/// (srsynth `KNOB_SLOT_MEDIUM_W`).
-const COMPACT_REFERENCE_KNOB: f32 = 90.0;
+/// (the medium one).
+const COMPACT_REFERENCE_KNOB: f32 = KNOB_SLOT_MEDIUM_W;
 
 // ── Semantic spacing of a slot ───────────────────────────────────────────────
 const SLOT_TITLE_GAP: f32 = 4.0;
@@ -218,6 +264,107 @@ pub struct VSliderMetrics {
     pub handle_shadow_expand: f32,
 }
 
+/// Knob.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct KnobMetrics<const N: usize> {
+    /// Slot of each size: the knob with its value and its label.
+    pub small_width: f32,
+    pub small_height: f32,
+    pub medium_width: f32,
+    pub medium_height: f32,
+    pub large_width: f32,
+    pub large_height: f32,
+    /// Between adjacent knobs.
+    pub h_spacing: f32,
+
+    /// Paint area of each size.
+    pub small_size: f32,
+    pub medium_size: f32,
+    pub large_size: f32,
+
+    pub label_height: f32,
+    pub label_spacing: f32,
+    pub value_area_height: f32,
+    /// Vertical space between the parts.
+    pub item_spacing: f32,
+
+    /// Radius of the arcs = size × factor.
+    pub radius_factor: f32,
+    /// Height of the paint area = size × factor.
+    pub height_factor: f32,
+    /// Center below the middle of the paint area = height × factor.
+    pub center_y_offset: f32,
+    pub body_radius_factor: f32,
+    pub body_border_width: f32,
+    pub track_thickness: f32,
+    pub value_thickness: f32,
+    pub indicator_thickness: f32,
+    pub indicator_length_factor: f32,
+    pub indicator_start_factor: f32,
+    pub bipolar_tick_inner_factor: f32,
+    pub bipolar_tick_outer_factor: f32,
+
+    pub glow_alpha_weights: [f32; N],
+    pub glow_radius_step: f32,
+    /// How many weights, the strongest, also glow inward.
+    pub glow_inner_layers: usize,
+    pub glow_inner_radius_step: f32,
+
+    /// LED radius = size × factor, at least `led_size_min`.
+    pub led_size_factor: f32,
+    pub led_size_min: f32,
+    /// Around the LED, also taking its clicks.
+    pub led_glow_offset: f32,
+    pub led_border_width: f32,
+
+    /// Normalized change per point of drag.
+    pub drag_sensitivity: f32,
+    /// With Shift held.
+    pub drag_sensitivity_fine: f32,
+    /// With Ctrl (Command) held.
+    pub drag_sensitivity_coarse: f32,
+    /// Points of drag per step of a stepped parameter.
+    pub drag_px_per_step: f32,
+    /// With Shift held.
+    pub drag_px_per_step_fine: f32,
+}
+
+impl<const N: usize> KnobMetrics<N> {
+    /// Side of the paint area.
+    pub fn size(&self, size: KnobSize) -> f32 {
+        match size {
+            KnobSize::Small => self.small_size,
+            KnobSize::Medium => self.medium_size,
+            KnobSize::Large => self.large_size,
+        }
+    }
+
+    /// Width of the slot: the cell for a knob of this size.
+    pub fn slot_width(&self, size: KnobSize) -> f32 {
+        match size {
+            KnobSize::Small => self.small_width,
+            KnobSize::Medium => self.medium_width,
+            KnobSize::Large => self.large_width,
+        }
+    }
+
+    /// Width of the border around the body.
+    pub fn body_border(&self, size: KnobSize) -> f32 {
+        self.body_border_width
+            * match size {
+                KnobSize::Small => 2.0,
+                KnobSize::Medium => 3.0,
+                KnobSize::Large => 4.0,
+            }
+    }
+
+    /// How far the glow goes beyond the arc: the painter must be allowed to
+    /// draw that much outside the paint area.
+    pub fn glow_bleed_margin(&self) -> f32 {
+        self.track_thickness.max(self.value_thickness) / 2.0 + self.glow_radius_step * N as f32
+    }
+}
+
 /// Buttons `−` and `+` of a numeric value. The standard ones are as high as
 /// egui's own widgets (`interact_size.y`).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -248,6 +395,7 @@ pub struct SlotMetrics {
     pub slider: SliderMetrics,
     pub hslider: HSliderMetrics,
     pub vslider: VSliderMetrics,
+    pub knob: KnobMetrics<N_GLOW_ALPHA_WEIGHTS>,
     pub button: ButtonMetrics,
 
     pub combo_font_size: f32,
@@ -376,6 +524,47 @@ impl SlotMetrics {
                 handle_glow_radius_step: VSLIDER_HANDLE_GLOW_RADIUS_STEP,
                 handle_shadow_offset_y: VSLIDER_HANDLE_SHADOW_OFFSET_Y,
                 handle_shadow_expand: VSLIDER_HANDLE_SHADOW_EXPAND,
+            },
+            knob: KnobMetrics {
+                small_width: KNOB_SLOT_SMALL_W,
+                small_height: KNOB_SLOT_SMALL_H,
+                medium_width: KNOB_SLOT_MEDIUM_W,
+                medium_height: KNOB_SLOT_MEDIUM_H,
+                large_width: KNOB_SLOT_LARGE_W,
+                large_height: KNOB_SLOT_LARGE_H,
+                h_spacing: KNOB_SLOT_H_SPACING,
+                small_size: KNOB_SMALL_SIZE,
+                medium_size: KNOB_MEDIUM_SIZE,
+                large_size: KNOB_LARGE_SIZE,
+                label_height: KNOB_LABEL_HEIGHT,
+                label_spacing: KNOB_LABEL_SPACING,
+                value_area_height: KNOB_VALUE_AREA_HEIGHT,
+                item_spacing: KNOB_ITEM_SPACING,
+                radius_factor: KNOB_RADIUS_FACTOR,
+                height_factor: KNOB_HEIGHT_FACTOR,
+                center_y_offset: KNOB_CENTER_Y_OFFSET,
+                body_radius_factor: KNOB_BODY_RADIUS_FACTOR,
+                body_border_width: KNOB_BODY_BORDER_WIDTH,
+                track_thickness: KNOB_TRACK_THICKNESS,
+                value_thickness: KNOB_VALUE_THICKNESS,
+                indicator_thickness: KNOB_INDICATOR_THICKNESS,
+                indicator_length_factor: KNOB_INDICATOR_LENGTH_FACTOR,
+                indicator_start_factor: KNOB_INDICATOR_START_FACTOR,
+                bipolar_tick_inner_factor: KNOB_BIPOLAR_TICK_INNER_FACTOR,
+                bipolar_tick_outer_factor: KNOB_BIPOLAR_TICK_OUTER_FACTOR,
+                glow_alpha_weights: GLOW_ALPHA_WEIGHTS_6,
+                glow_radius_step: KNOB_GLOW_RADIUS_STEP,
+                glow_inner_layers: KNOB_GLOW_INNER_LAYERS,
+                glow_inner_radius_step: KNOB_GLOW_INNER_RADIUS_STEP,
+                led_size_factor: KNOB_LED_SIZE_FACTOR,
+                led_size_min: KNOB_LED_SIZE_MIN,
+                led_glow_offset: KNOB_LED_GLOW_OFFSET,
+                led_border_width: KNOB_LED_BORDER_WIDTH,
+                drag_sensitivity: KNOB_DRAG_SENSITIVITY,
+                drag_sensitivity_fine: KNOB_DRAG_SENSITIVITY_FINE,
+                drag_sensitivity_coarse: KNOB_DRAG_SENSITIVITY_COARSE,
+                drag_px_per_step: KNOB_DRAG_PX_PER_STEP,
+                drag_px_per_step_fine: KNOB_DRAG_PX_PER_STEP_FINE,
             },
             button: ButtonMetrics {
                 button_padding: BUTTON_PADDING,

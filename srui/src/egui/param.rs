@@ -13,6 +13,7 @@ use srparams::nice::{NiceParam, NiceParamTable};
 use srparams::{ParamReader, ParamRef};
 
 use crate::egui::gesture::is_bipolar;
+use crate::egui::knob::{KnobSize, knob};
 use crate::egui::slider::{
     render_slider_horizontal, render_slider_horizontal_with_bool, slider_core,
 };
@@ -36,6 +37,10 @@ use crate::ui::{ParamRenderType, RenderableLabelMode, WidgetDimension};
 ///   draws).
 /// - [`ParamRenderType::SliderVertical`]: the slider, its value and, with
 ///   `label_mode` `Left` or `Below`, its label; `width` is the width of the cell.
+/// - [`ParamRenderType::KnobSmall`], [`ParamRenderType::KnobMedium`],
+///   [`ParamRenderType::KnobLarge`]: the knob, its value and, with `label_mode`
+///   `Above`, `Left` (both above) or `Below`, its label; `width` is the width of
+///   the cell.
 /// - [`ParamRenderType::DoubleSwitch`]: the switch, with the parameter's own
 ///   texts of its two values on the sides (`Off` / `On` for a `BoolParam`).
 /// - [`ParamRenderType::SingleSwitch`]: the LED; `width` is not used.
@@ -43,7 +48,7 @@ use crate::ui::{ParamRenderType, RenderableLabelMode, WidgetDimension};
 /// A switch on a parameter that has not two values is a programming error:
 /// debug builds panic, release builds draw the slider.
 ///
-/// The fill of a slider starts at the default value when the range of a float or
+/// The fill of a slider or knob starts at the default value when the range of a float or
 /// integer goes from negative to positive values, otherwise at the left end (as
 /// in srsynth).
 #[allow(clippy::too_many_arguments)]
@@ -76,6 +81,7 @@ pub fn render_param(
 /// switch.
 ///
 /// - Slider: right click switches `enable`; grey while it is off.
+/// - Knob: LED at its center, a click switches `enable`; grey while it is off.
 /// - `Text` of a float or an integer: the on/off button of `enable` between
 ///   the label and the number, if there is a label.
 /// - Other ways to draw: `enable` is not shown, as in srsynth.
@@ -225,6 +231,9 @@ fn draw_as<P: Param>(ui: &mut Ui, param: &P, kind: Kind, a: &Args) -> Response {
             slider(ui, param, kind, a)
         }
         ParamRenderType::SliderHorizontal => slider(ui, param, kind, a),
+        ParamRenderType::KnobSmall => draw_knob(ui, param, KnobSize::Small, kind, a),
+        ParamRenderType::KnobMedium => draw_knob(ui, param, KnobSize::Medium, kind, a),
+        ParamRenderType::KnobLarge => draw_knob(ui, param, KnobSize::Large, kind, a),
         ParamRenderType::SliderVertical => slider_vertical(
             ui,
             a.name,
@@ -281,4 +290,19 @@ fn slider<P: Param>(ui: &mut Ui, param: &P, kind: Kind, a: &Args) -> Response {
             style,
         ),
     }
+}
+
+fn draw_knob<P: Param>(ui: &mut Ui, param: &P, size: KnobSize, kind: Kind, a: &Args) -> Response {
+    knob(
+        ui,
+        a.name,
+        param,
+        a.enable,
+        a.setter,
+        size,
+        kind == Kind::Number { bipolar: true },
+        a.label_mode,
+        a.width,
+        &a.widgets.knob,
+    )
 }
