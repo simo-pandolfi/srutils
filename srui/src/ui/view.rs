@@ -1,0 +1,370 @@
+// srui - common UI for nice-plug plugins
+// Copyright (c) 2026 Simone Pandolfi
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! A view of the [`Layout`] tied to the parameters of a plugin, ready to be
+//! drawn (srsynth `ui_layout_adapter.rs` and `ViewManager`).
+//!
+//! [`Layout::resolve`] finds the parameters once, when the view opens; the
+//! renderers then follow the [`View`] at every frame. A view holds handles, not
+//! values: the parameter is the only place where its value is (srsynth copies
+//! the values and refreshes them).
+//!
+//! What a layout asks for and the plugin does not have is left out, never a
+//! panic, and is returned as a [`LayoutIssue`] to log. [`Layout::check`] gives
+//! those of the whole layout: a test of the project asserts that its own
+//! layout has none.
+
+use std::fmt;
+
+use srparams::{ParamKey, ParamKind, ParamReader, ParamRef};
+
+use super::layout::{ItemDef, Layout, ParamDef, SlotDef, ViewDef};
+use super::{ParamRenderType, RenderableLabelMode};
+
+/// A view ready to be drawn.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct View {
+    pub name: String,
+    /// Top row first; no row is empty.
+    pub rows: Vec<Row>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Row {
+    /// Height relative to the other rows, positive.
+    pub weight: f32,
+    /// Left to right.
+    pub slots: Vec<Slot>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Slot {
+    pub name: String,
+    pub title: String,
+    pub width_units: f32,
+    pub enable_wrap: bool,
+    pub content: SlotContent,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum SlotContent {
+    Items(Vec<Item>),
+    /// Drawn by the project, which knows it by this name.
+    Custom(String),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Item {
+    Param(ParamView),
+    SubSection(String),
+    Header(String),
+    Separator,
+    EmptyLine,
+    BreakFlow,
+    /// Drawn by the project, which knows it by this name.
+    Custom(String),
+}
+
+/// A parameter of a view.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ParamView {
+    pub param: ParamRef,
+    /// The bool that switches it on and off.
+    pub enable: Option<ParamRef>,
+    /// Suits the parameter: a switch has two values, segments a few.
+    pub render: ParamRenderType,
+    /// The text to show: that of the layout, or the parameter's name.
+    pub label: String,
+    pub label_mode: RenderableLabelMode,
+}
+
+impl View {
+    /// Every slot in reading order: row by row, left to right.
+    pub fn slots(&self) -> impl Iterator<Item = &Slot> {
+        self.rows.iter().flat_map(|r| &r.slots)
+    }
+}
+
+impl Slot {
+    /// The items; none for a custom slot.
+    pub fn items(&self) -> &[Item] {
+        match &self.content {
+            SlotContent::Items(items) => items,
+            SlotContent::Custom(_) => &[],
+        }
+    }
+}
+
+/// Something a layout asks for that the plugin does not have.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LayoutIssue {
+    /// `default_view`, or the view asked for, is not in the layout.
+    UnknownView(String),
+    UnknownSlot {
+        view: String,
+        slot: String,
+    },
+    /// `row_weights` are not as many as the rows: those without one get 1.
+    RowWeights {
+        view: String,
+        weights: usize,
+        rows: usize,
+    },
+    UnknownParam {
+        slot: String,
+        param: ParamKey,
+    },
+    /// `enable` is not a bool.
+    EnableNotBool {
+        slot: String,
+        enable: ParamKey,
+    },
+    /// A way to draw that does not suit the parameter, drawn as text.
+    UnfitRender {
+        slot: String,
+        param: ParamKey,
+        render: ParamRenderType,
+    },
+    /// A custom slot or item the project does not draw ([`Layout::check`]
+    /// only).
+    UnknownCustom {
+        slot: String,
+        name: String,
+    },
+}
+
+impl fmt::Display for LayoutIssue {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::UnknownView(view) => write!(f, "view \"{view}\" does not exist"),
+            Self::UnknownSlot { view, slot } => {
+                write!(f, "view \"{view}\": slot \"{slot}\" does not exist")
+            }
+            Self::RowWeights {
+                view,
+                weights,
+                rows,
+            } => write!(f, "view \"{view}\": {weights} row_weights for {rows} rows"),
+            Self::UnknownParam { slot, param } => {
+                write!(f, "slot \"{slot}\": parameter \"{param}\" does not exist")
+            }
+            Self::EnableNotBool { slot, enable } => {
+                write!(f, "slot \"{slot}\": enable \"{enable}\" is not a bool")
+            }
+            Self::UnfitRender {
+                slot,
+                param,
+                render,
+            } => write!(
+                f,
+                "slot \"{slot}\": \"{param}\" cannot be drawn as {render:?}"
+            ),
+            Self::UnknownCustom { slot, name } => {
+                write!(f, "slot \"{slot}\": nobody draws \"{name}\"")
+            }
+        }
+    }
+}
+
+/// `render` can draw a parameter with this `step_count`.
+fn suits(render: ParamRenderType, step_count: Option<usize>) -> bool {
+    match render {
+        ParamRenderType::DoubleSwitch | ParamRenderType::SingleSwitch => step_count == Some(1),
+        ParamRenderType::Segmented => step_count.is_some(),
+        ParamRenderType::Text
+        | ParamRenderType::SliderHorizontal
+        | ParamRenderType::SliderVertical
+        | ParamRenderType::KnobSmall
+        | ParamRenderType::KnobMedium
+        | ParamRenderType::KnobLarge => true,
+    }
+}
+
+impl Layout {
+    /// The view `name` with the parameters of `params`.
+    ///
+    /// `show_hidden`: also the parameters hidden from the host
+    /// ([`ParamReader::is_hidden`]), as a standalone wants (02/D20-A).
+    ///
+    /// Always gives a view, empty if `name` does not exist; a slot or a
+    /// parameter not found is left out. The issues are to be logged.
+    pub fn resolve(
+        &self,
+        name: &str,
+        params: &impl ParamReader,
+        show_hidden: bool,
+    ) -> (View, Vec<LayoutIssue>) {
+        let mut issues = Vec::new();
+        let Some(def) = self.view(name) else {
+            issues.push(LayoutIssue::UnknownView(name.to_string()));
+            return (View::default(), issues);
+        };
+        check_weights(def, &mut issues);
+        let mut rows = Vec::new();
+        for (i, names) in def.slots.iter().enumerate() {
+            let slots: Vec<Slot> = self
+                .slots_of(def, names, &mut issues)
+                .into_iter()
+                .map(|slot| resolve_slot(slot, params, show_hidden, &mut issues))
+                .collect();
+            if !slots.is_empty() {
+                let weight = def.row_weights.get(i).copied().unwrap_or(1.0);
+                rows.push(Row { weight, slots });
+            }
+        }
+        let name = name.to_string();
+        (View { name, rows }, issues)
+    }
+
+    /// Every issue of the layout, including slots that no view shows, for a
+    /// test of the project. `custom`: the custom slots and items it draws.
+    pub fn check(&self, params: &impl ParamReader, custom: &[&str]) -> Vec<LayoutIssue> {
+        let mut issues = Vec::new();
+        if let Some(name) = &self.default_view
+            && self.view(name).is_none()
+        {
+            issues.push(LayoutIssue::UnknownView(name.clone()));
+        }
+        for view in &self.views {
+            check_weights(view, &mut issues);
+            for names in &view.slots {
+                self.slots_of(view, names, &mut issues);
+            }
+        }
+        for slot in &self.slots {
+            resolve_slot(slot, params, true, &mut issues);
+            let items = slot.items.iter().filter_map(|i| match i {
+                ItemDef::Custom { name } => Some(name),
+                _ => None,
+            });
+            for name in slot.custom.iter().chain(items) {
+                if !custom.contains(&name.as_str()) {
+                    issues.push(LayoutIssue::UnknownCustom {
+                        slot: slot.name.clone(),
+                        name: name.clone(),
+                    });
+                }
+            }
+        }
+        issues
+    }
+
+    fn slots_of(
+        &self,
+        view: &ViewDef,
+        names: &[String],
+        issues: &mut Vec<LayoutIssue>,
+    ) -> Vec<&SlotDef> {
+        let mut found = Vec::new();
+        for name in names {
+            match self.slot(name) {
+                Some(slot) => found.push(slot),
+                None => issues.push(LayoutIssue::UnknownSlot {
+                    view: view.name.clone(),
+                    slot: name.clone(),
+                }),
+            }
+        }
+        found
+    }
+}
+
+fn check_weights(view: &ViewDef, issues: &mut Vec<LayoutIssue>) {
+    let (weights, rows) = (view.row_weights.len(), view.slots.len());
+    if weights != 0 && weights != rows {
+        issues.push(LayoutIssue::RowWeights {
+            view: view.name.clone(),
+            weights,
+            rows,
+        });
+    }
+}
+
+fn resolve_slot(
+    def: &SlotDef,
+    params: &impl ParamReader,
+    show_hidden: bool,
+    issues: &mut Vec<LayoutIssue>,
+) -> Slot {
+    let content = match &def.custom {
+        Some(name) => SlotContent::Custom(name.clone()),
+        None => {
+            let items = def.items.iter().filter_map(|item| match item {
+                ItemDef::Param(p) => {
+                    resolve_param(&def.name, p, params, show_hidden, issues).map(Item::Param)
+                }
+                ItemDef::SubSection { text } => Some(Item::SubSection(text.clone())),
+                ItemDef::Header { text } => Some(Item::Header(text.clone())),
+                ItemDef::Separator => Some(Item::Separator),
+                ItemDef::EmptyLine => Some(Item::EmptyLine),
+                ItemDef::BreakFlow => Some(Item::BreakFlow),
+                ItemDef::Custom { name } => Some(Item::Custom(name.clone())),
+            });
+            SlotContent::Items(items.collect())
+        }
+    };
+    Slot {
+        name: def.name.clone(),
+        title: def.title.clone(),
+        width_units: def.width_units,
+        enable_wrap: def.enable_wrap,
+        content,
+    }
+}
+
+fn resolve_param(
+    slot: &str,
+    def: &ParamDef,
+    params: &impl ParamReader,
+    show_hidden: bool,
+    issues: &mut Vec<LayoutIssue>,
+) -> Option<ParamView> {
+    let slot = || slot.to_string();
+    let mut find = |key: &ParamKey| {
+        let found = params.find(key);
+        if found.is_none() {
+            issues.push(LayoutIssue::UnknownParam {
+                slot: slot(),
+                param: key.clone(),
+            });
+        }
+        found
+    };
+    let param = find(&def.param)?;
+    let enable = def.enable.as_ref().and_then(|key| Some((key, find(key)?)));
+    let enable = match enable {
+        Some((key, p)) if params.kind(p) != ParamKind::Bool => {
+            issues.push(LayoutIssue::EnableNotBool {
+                slot: slot(),
+                enable: key.clone(),
+            });
+            None
+        }
+        other => other.map(|(_, p)| p),
+    };
+    let render = if suits(def.render, params.step_count(param)) {
+        def.render
+    } else {
+        issues.push(LayoutIssue::UnfitRender {
+            slot: slot(),
+            param: def.param.clone(),
+            render: def.render,
+        });
+        ParamRenderType::Text
+    };
+    if params.is_hidden(param) && !show_hidden {
+        return None;
+    }
+    Some(ParamView {
+        param,
+        enable,
+        render,
+        label: def
+            .label
+            .clone()
+            .unwrap_or_else(|| params.name(param).to_string()),
+        label_mode: def.label_mode,
+    })
+}

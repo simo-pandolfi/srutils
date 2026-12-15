@@ -25,6 +25,12 @@ Development tags are pre-release tags `v0.1.0-dev.N`.
 
 ### Added
 
+- Layout files (plan 03, step 5a, D4-B, D5-A, D38-A). `srui::ui::layout`: slots and views in TOML, parameters written
+  with their id, custom slots and items drawn by the project; `Layout::load`, the default of the program with an
+  optional file of the user, without globals or panics. `srui::ui::view`: `Layout::resolve`, a view tied to the
+  parameters, which holds handles and not values; `Layout::check`, what a layout asks for and the plugin does not
+  have, for the tests of the projects. srui depends on serde and toml.
+- `srparams`: `ParamReader::find` and `ParamReader::kind` (`ParamKind`).
 - Segmented switch (plan 03, step 4b; `srui::egui::segmented::render_switch_segmented`) and
   `ParamRenderType::Segmented`: the values of a stepped parameter, or a part of them, as adjacent buttons. Themes:
   `SegmentedSwitchTheme`.

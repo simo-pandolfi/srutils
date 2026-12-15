@@ -27,6 +27,9 @@ egui = { version = "=0.37.0", features = ["default_fonts"] }
 # does not compile with palette_derive 0.7.7, which Cargo picks for it (02/D28).
 # The default features (named colors from strings, approx) are not needed.
 palette = { version = "=0.7.7", default-features = false, features = ["std"] }
+# The layout files of srui (D5-A).
+serde = { version = "1", features = ["derive"] }
+toml = "1"
 # The derive of srparams.
 proc-macro2 = "1"
 quote = "1"

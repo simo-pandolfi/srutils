@@ -18,6 +18,9 @@ nice-plug = { workspace = true, features = ["editor"] }
 palette.workspace = true
 # Parameters by key (03/D32-A): ParamItem, and render_param over NiceParamTable.
 srparams = { path = "../srparams", default-features = false, features = ["nice-plug"] }
+# Layout files (srui::ui::layout, 03/D5-A).
+serde.workspace = true
+toml.workspace = true
 
 [dev-dependencies]
 # tests/gestures.rs: the slider of nice-plug-egui, to show the gesture defect

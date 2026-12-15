@@ -1,0 +1,568 @@
+// srui - common UI for nice-plug plugins
+// Copyright (c) 2026 Simone Pandolfi
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! The layout file: slots and views, written in TOML (plan 03, D4-B, D5-A;
+//! srsynth `ui_layout_config.rs`).
+//!
+//! ```toml
+//! default_view = "Main"
+//!
+//! [[slots]]
+//! name = "bass_drum"
+//! title = "Bass drum"
+//! items = [
+//!     { type = "SubSection", text = "Output" },
+//!     { type = "Param", param = "pe78tonal[1].level", render = "SliderHorizontal" },
+//!     { type = "Param", param = "pe78tonal[1].vr4", render = "KnobMedium", label = "Decay" },
+//! ]
+//!
+//! [[slots]]
+//! name = "matrix"
+//! title = "Modulation matrix"
+//! custom = "mod_matrix"       # drawn by the project
+//!
+//! [[views]]
+//! name = "Main"
+//! slots = [["bass_drum"], ["matrix"]]   # rows; ["a", "b"] is a single row
+//! row_weights = [3, 2]                  # optional, 1 by default
+//! ```
+//!
+//! A parameter is written with its id (D38-A), the one the host sees.
+//!
+//! There is no global and no search for files (D13-A): the project includes its
+//! default layout in the program and gives [`Layout::load`] the path of an
+//! optional file of the user. A wrong file is never a panic: the default stays,
+//! and the project logs the error.
+//!
+//! What is written here is not yet tied to the plugin:
+//! [`view`](super::view) finds the parameters.
+//!
+//! Differences from srsynth:
+//! - one `param` string instead of module, index and name;
+//! - `enable` on a `Param` instead of a `ParamWithBool` item;
+//! - `custom = "name"` instead of a fixed list of slot types, and `Custom` items
+//!   for what is not a parameter;
+//! - an unknown field is an error, not ignored.
+//!
+//! Not here yet: the short texts of the choices (srsynth `choice_labels`) and
+//! the modulation patches, which come with srsynth.
+
+use std::fmt;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Deserializer};
+use srparams::ParamKey;
+
+use super::{ParamRenderType, RenderableLabelMode};
+
+/// Slots and views, as written in the file.
+#[derive(Debug, Clone, PartialEq, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Layout {
+    /// View shown at start; the first one if absent.
+    pub default_view: Option<String>,
+    #[serde(default)]
+    pub slots: Vec<SlotDef>,
+    #[serde(default)]
+    pub views: Vec<ViewDef>,
+}
+
+/// A panel of the UI.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SlotDef {
+    /// Used by the views.
+    pub name: String,
+    /// Shown in the title bar.
+    pub title: String,
+    /// Width relative to the other slots.
+    #[serde(default = "one")]
+    pub width_units: f32,
+    /// The items may go on in a second column (terminal).
+    #[serde(default)]
+    pub enable_wrap: bool,
+    /// The slot is drawn by the project, which knows it by this name; it has no
+    /// items.
+    pub custom: Option<String>,
+    #[serde(default, deserialize_with = "items")]
+    pub items: Vec<ItemDef>,
+}
+
+/// An element of a slot.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ItemDef {
+    Param(ParamDef),
+    /// Title of the items that follow, until the next one.
+    SubSection {
+        text: String,
+    },
+    /// Text on a line of its own.
+    Header {
+        text: String,
+    },
+    /// Horizontal line.
+    Separator,
+    /// Vertical space.
+    EmptyLine,
+    /// What follows starts on a new row, without space.
+    BreakFlow,
+    /// Drawn by the project, which knows it by `name`: for what is not a
+    /// parameter or a pair of them.
+    Custom {
+        name: String,
+    },
+}
+
+/// A parameter and how to draw it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ParamDef {
+    /// Its id: `module.name` or `module[i].name`.
+    pub param: ParamKey,
+    /// Id of the bool that switches it on and off.
+    pub enable: Option<ParamKey>,
+    pub render: ParamRenderType,
+    /// Text instead of the parameter's name.
+    pub label: Option<String>,
+    pub label_mode: RenderableLabelMode,
+}
+
+/// An item with the fields of every type. serde's own enums with a `type` field
+/// lose the position of an error: the message would point to the whole list
+/// instead of the item.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawItem {
+    #[serde(rename = "type")]
+    kind: ItemKind,
+    #[serde(default, deserialize_with = "key")]
+    param: Option<ParamKey>,
+    #[serde(default, deserialize_with = "key")]
+    enable: Option<ParamKey>,
+    render: Option<ParamRenderType>,
+    label: Option<String>,
+    label_mode: Option<RenderableLabelMode>,
+    text: Option<String>,
+    name: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+enum ItemKind {
+    Param,
+    SubSection,
+    Header,
+    Separator,
+    EmptyLine,
+    BreakFlow,
+    Custom,
+}
+
+impl TryFrom<RawItem> for ItemDef {
+    type Error = String;
+
+    fn try_from(raw: RawItem) -> Result<Self, String> {
+        use ItemKind::*;
+        let kind = raw.kind;
+        let of_param = kind == Param;
+        for (field, present, fits) in [
+            ("param", raw.param.is_some(), of_param),
+            ("enable", raw.enable.is_some(), of_param),
+            ("render", raw.render.is_some(), of_param),
+            ("label", raw.label.is_some(), of_param),
+            ("label_mode", raw.label_mode.is_some(), of_param),
+            (
+                "text",
+                raw.text.is_some(),
+                matches!(kind, SubSection | Header),
+            ),
+            ("name", raw.name.is_some(), kind == Custom),
+        ] {
+            if present && !fits {
+                return Err(format!("{kind:?} has no field `{field}`"));
+            }
+        }
+        let missing = |field: &str| format!("{kind:?} needs the field `{field}`");
+        Ok(match kind {
+            Param => Self::Param(ParamDef {
+                param: raw.param.ok_or_else(|| missing("param"))?,
+                enable: raw.enable,
+                render: raw.render.unwrap_or_default(),
+                label: raw.label,
+                label_mode: raw.label_mode.unwrap_or_default(),
+            }),
+            SubSection => Self::SubSection {
+                text: raw.text.ok_or_else(|| missing("text"))?,
+            },
+            Header => Self::Header {
+                text: raw.text.ok_or_else(|| missing("text"))?,
+            },
+            Separator => Self::Separator,
+            EmptyLine => Self::EmptyLine,
+            BreakFlow => Self::BreakFlow,
+            Custom => Self::Custom {
+                name: raw.name.ok_or_else(|| missing("name"))?,
+            },
+        })
+    }
+}
+
+/// Slots shown together, by rows.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ViewDef {
+    pub name: String,
+    /// Names of the slots, one list per row, top row first.
+    #[serde(deserialize_with = "rows")]
+    pub slots: Vec<Vec<String>>,
+    /// Relative height of each row; 1 for the rows without one.
+    #[serde(default)]
+    pub row_weights: Vec<f32>,
+}
+
+fn one() -> f32 {
+    1.0
+}
+
+fn key<'de, D: Deserializer<'de>>(d: D) -> Result<Option<ParamKey>, D::Error> {
+    let id = String::deserialize(d)?;
+    ParamKey::parse(&id)
+        .map(Some)
+        .map_err(|e| serde::de::Error::custom(format!("parameter \"{id}\": {e}")))
+}
+
+fn items<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<ItemDef>, D::Error> {
+    Vec::<RawItem>::deserialize(d)?
+        .into_iter()
+        .enumerate()
+        .map(|(i, raw)| {
+            // Here the line of the item is no longer known: its number, from 1.
+            ItemDef::try_from(raw)
+                .map_err(|e| serde::de::Error::custom(format!("item {}: {e}", i + 1)))
+        })
+        .collect()
+}
+
+fn rows<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Vec<String>>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Rows {
+        Many(Vec<Vec<String>>),
+        One(Vec<String>),
+    }
+    match Rows::deserialize(d) {
+        Ok(Rows::Many(rows)) => Ok(rows),
+        Ok(Rows::One(row)) => Ok(vec![row]),
+        // serde's own message names the enum, useless to who writes the file.
+        Err(_) => Err(serde::de::Error::custom(
+            "`slots` of a view is a list of slot names, or a list of rows of them",
+        )),
+    }
+}
+
+/// Why a layout was not read.
+#[derive(Debug, Clone, PartialEq)]
+pub enum LayoutError {
+    /// The file exists but cannot be read.
+    Io { path: PathBuf, message: String },
+    /// Not TOML, or not a layout: the message has the line.
+    Toml(String),
+    /// Two slots or two views with the same name.
+    Duplicate { what: &'static str, name: String },
+    /// A width or a row height that is not a positive number.
+    BadSize { name: String, value: f32 },
+    /// A custom slot with items, which nobody would draw.
+    CustomWithItems(String),
+}
+
+impl fmt::Display for LayoutError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Io { path, message } => write!(f, "{}: {message}", path.display()),
+            Self::Toml(message) => write!(f, "{message}"),
+            Self::Duplicate { what, name } => write!(f, "two {what} named \"{name}\""),
+            Self::BadSize { name, value } => {
+                write!(f, "\"{name}\": size {value} is not a positive number")
+            }
+            Self::CustomWithItems(slot) => {
+                write!(f, "slot \"{slot}\" is custom and cannot have items")
+            }
+        }
+    }
+}
+
+impl std::error::Error for LayoutError {}
+
+impl Layout {
+    /// Reads a layout and checks what does not depend on the plugin.
+    pub fn from_toml(text: &str) -> Result<Self, LayoutError> {
+        let layout: Layout = toml::from_str(text).map_err(|e| LayoutError::Toml(e.to_string()))?;
+        layout.validate()?;
+        Ok(layout)
+    }
+
+    /// The layout of a project: `default`, included in the program, with the
+    /// changes of the user's `file`, if there is one ([`Layout::merge`]).
+    ///
+    /// - `Err`: `default` itself is wrong, an error of the program that a test
+    ///   of the project finds.
+    /// - `Ok((layout, Some(error)))`: the user's file is wrong and is ignored;
+    ///   the project logs `error`.
+    /// - A file that does not exist is not an error.
+    pub fn load(
+        default: &str,
+        file: Option<&Path>,
+    ) -> Result<(Self, Option<LayoutError>), LayoutError> {
+        let mut layout = Self::from_toml(default)?;
+        let Some(path) = file else {
+            return Ok((layout, None));
+        };
+        let user = match std::fs::read_to_string(path) {
+            Ok(text) => Self::from_toml(&text),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok((layout, None)),
+            Err(e) => Err(LayoutError::Io {
+                path: path.to_path_buf(),
+                message: e.to_string(),
+            }),
+        };
+        match user {
+            Ok(user) => {
+                layout.merge(user);
+                Ok((layout, None))
+            }
+            Err(e) => Ok((layout, Some(e))),
+        }
+    }
+
+    /// Changes of `user` over this layout (srsynth's rules): a slot replaces
+    /// the one with its name, or is added; the views, if it has any, replace
+    /// all of them; the default view, if given, replaces this one.
+    pub fn merge(&mut self, user: Layout) {
+        for slot in user.slots {
+            match self.slots.iter_mut().find(|s| s.name == slot.name) {
+                Some(mine) => *mine = slot,
+                None => self.slots.push(slot),
+            }
+        }
+        if !user.views.is_empty() {
+            self.views = user.views;
+        }
+        if user.default_view.is_some() {
+            self.default_view = user.default_view;
+        }
+    }
+
+    pub fn slot(&self, name: &str) -> Option<&SlotDef> {
+        self.slots.iter().find(|s| s.name == name)
+    }
+
+    pub fn view(&self, name: &str) -> Option<&ViewDef> {
+        self.views.iter().find(|v| v.name == name)
+    }
+
+    /// The view to show at start: `default_view`, or the first one if it is
+    /// absent or does not exist. `None` without views.
+    pub fn start_view(&self) -> Option<&ViewDef> {
+        self.default_view
+            .as_deref()
+            .and_then(|name| self.view(name))
+            .or(self.views.first())
+    }
+
+    fn validate(&self) -> Result<(), LayoutError> {
+        unique("slots", self.slots.iter().map(|s| &s.name))?;
+        unique("views", self.views.iter().map(|v| &v.name))?;
+        for slot in &self.slots {
+            positive(&slot.name, slot.width_units)?;
+            if slot.custom.is_some() && !slot.items.is_empty() {
+                return Err(LayoutError::CustomWithItems(slot.name.clone()));
+            }
+        }
+        for view in &self.views {
+            for &w in &view.row_weights {
+                positive(&view.name, w)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+fn unique<'a>(
+    what: &'static str,
+    names: impl Iterator<Item = &'a String>,
+) -> Result<(), LayoutError> {
+    let mut seen = std::collections::HashSet::new();
+    for name in names {
+        if !seen.insert(name) {
+            let name = name.clone();
+            return Err(LayoutError::Duplicate { what, name });
+        }
+    }
+    Ok(())
+}
+
+fn positive(name: &str, value: f32) -> Result<(), LayoutError> {
+    if value.is_finite() && value > 0.0 {
+        Ok(())
+    } else {
+        let name = name.to_string();
+        Err(LayoutError::BadSize { name, value })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const DEFAULT: &str = r#"
+        default_view = "Main"
+        [[slots]]
+        name = "a"
+        title = "A"
+        items = [
+            { type = "Param", param = "vco[1].freq" },
+            { type = "Param", param = "patch[2].amount", enable = "patch[2].on", render = "KnobSmall", label = "Mod", label_mode = "Below" },
+            { type = "EmptyLine" },
+            { type = "Custom", name = "order" },
+        ]
+        [[slots]]
+        name = "m"
+        title = "Matrix"
+        custom = "mod_matrix"
+        width_units = 2
+        [[views]]
+        name = "Main"
+        slots = ["a", "m"]
+        [[views]]
+        name = "Rows"
+        slots = [["a"], ["m", "a"]]
+        row_weights = [3, 1.5]
+    "#;
+
+    #[test]
+    fn a_file_is_read() {
+        let l = Layout::from_toml(DEFAULT).unwrap();
+        let ItemDef::Param(first) = &l.slots[0].items[0] else {
+            panic!("{:?}", l.slots[0].items[0]);
+        };
+        assert_eq!(first.param.to_id(), "vco[1].freq");
+        assert_eq!(first.render, ParamRenderType::Text);
+        assert_eq!((&first.enable, &first.label), (&None, &None));
+        let ItemDef::Param(second) = &l.slots[0].items[1] else {
+            panic!("{:?}", l.slots[0].items[1]);
+        };
+        assert_eq!(second.enable.as_ref().unwrap().to_id(), "patch[2].on");
+        assert_eq!(second.label_mode, RenderableLabelMode::Below);
+        assert_eq!(l.slots[1].width_units, 2.0);
+        // Both ways to write the slots of a view.
+        assert_eq!(l.views[0].slots, [["a", "m"]]);
+        assert_eq!(l.views[1].slots, [vec!["a"], vec!["m", "a"]]);
+        assert_eq!(l.start_view().unwrap().name, "Main");
+    }
+
+    #[test]
+    fn wrong_files_are_rejected_with_a_useful_message() {
+        let slot = |items: &str| format!("[[slots]]\nname=\"a\"\ntitle=\"A\"\nitems=[{items}]");
+        for (text, message) in [
+            (
+                slot("{type=\"Param\",param=\"vco.0.freq\"}"),
+                "parameter \"vco.0.freq\": '0.freq' is not snake_case",
+            ),
+            (slot("{type=\"Param\"}"), "Param needs the field `param`"),
+            (
+                slot("{type=\"Header\",text=\"a\",render=\"Text\"}"),
+                "Header has no field `render`",
+            ),
+            (
+                slot("{type=\"Param\",param=\"a.b\",rendr=\"Text\"}"),
+                "unknown field `rendr`",
+            ),
+            (
+                slot("{type=\"Param\",param=\"a.b\",render=\"Knob\"}"),
+                "unknown variant `Knob`",
+            ),
+            (
+                slot("") + "\n[[slots]]\nname=\"a\"\ntitle=\"B\"",
+                "two slots named \"a\"",
+            ),
+            (
+                slot("") + "\nwidth_units=0",
+                "\"a\": size 0 is not a positive number",
+            ),
+            (
+                slot("{type=\"Separator\"}") + "\ncustom=\"x\"",
+                "slot \"a\" is custom and cannot have items",
+            ),
+            (
+                "[[views]]\nname=\"v\"\nslots=\"a\"".to_string(),
+                "list of slot names",
+            ),
+        ] {
+            let error = Layout::from_toml(&text).unwrap_err().to_string();
+            assert!(error.contains(message), "{error}\nexpected: {message}");
+        }
+    }
+
+    #[test]
+    fn an_error_points_to_the_item() {
+        for (wrong, place) in [
+            ("{ type = \"Param\", param = \"A.b\" }", "line 6"),
+            (
+                "{ type = \"Param\", param = \"a.b\", render = \"Knob\" }",
+                "line 6",
+            ),
+            (
+                "{ type = \"Param\", param = \"a.b\", lable = \"x\" }",
+                "line 6",
+            ),
+            ("{ type = \"Param\" }", "item 2:"),
+            ("{ type = \"Line\" }", "line 6"),
+        ] {
+            let text = format!(
+                "[[slots]]\nname = \"a\"\ntitle = \"A\"\nitems = [\n  {{ type = \"EmptyLine\" }},\n  {wrong},\n]"
+            );
+            let error = Layout::from_toml(&text).unwrap_err().to_string();
+            assert!(error.contains(place), "{error}");
+        }
+    }
+
+    #[test]
+    fn the_user_file_changes_the_default() {
+        let dir = std::env::temp_dir().join(format!("srui_layout_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("layout.toml");
+
+        // No file: the default, without errors.
+        let (l, error) = Layout::load(DEFAULT, Some(&path)).unwrap();
+        assert_eq!((&l, error), (&Layout::from_toml(DEFAULT).unwrap(), None));
+
+        // A slot replaced, one added; views and default view stay.
+        std::fs::write(
+            &path,
+            "[[slots]]\nname=\"a\"\ntitle=\"New\"\n[[slots]]\nname=\"b\"\ntitle=\"B\"",
+        )
+        .unwrap();
+        let (l, error) = Layout::load(DEFAULT, Some(&path)).unwrap();
+        assert_eq!(error, None);
+        let titles: Vec<&str> = l.slots.iter().map(|s| s.title.as_str()).collect();
+        assert_eq!(titles, ["New", "Matrix", "B"]);
+        assert_eq!(l.views.len(), 2);
+
+        // Views replaced all together.
+        std::fs::write(&path, "[[views]]\nname=\"v\"\nslots=[\"a\"]").unwrap();
+        let (l, _) = Layout::load(DEFAULT, Some(&path)).unwrap();
+        assert_eq!(l.views.len(), 1);
+        // "Main" is gone: the first view is shown.
+        assert_eq!(l.start_view().unwrap().name, "v");
+
+        // A wrong file: the default, and the error to log.
+        std::fs::write(&path, "[[slots]]\nname=").unwrap();
+        let (l, error) = Layout::load(DEFAULT, Some(&path)).unwrap();
+        assert_eq!(l, Layout::from_toml(DEFAULT).unwrap());
+        assert!(matches!(error, Some(LayoutError::Toml(_))), "{error:?}");
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        // A wrong default is an error of the program.
+        assert!(Layout::load("[[slots]]\nname=", None).is_err());
+    }
+}

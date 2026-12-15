@@ -6,14 +6,24 @@
 //! The part of the UI that does not depend on a toolkit (02/D27-A): shared by
 //! the egui rendering ([`crate::egui`]) and, later, by the terminal one.
 //!
-//! Today: how a widget shows its label and how large it is, how a parameter is
-//! drawn and the layout items written in the code. The model of views and
-//! slots of srsynth (`srui::ui` there) joins this module later.
+//! - How a parameter is drawn: [`ParamRenderType`], [`RenderableLabelMode`],
+//!   [`WidgetDimension`].
+//! - [`layout`]: slots and views, read from a TOML file (03/D4-B, D5-A).
+//! - [`view`]: a view of the layout tied to the parameters, ready to be drawn.
+//! - [`ParamItem`]: an item written in the code instead of a file.
+//!
+//! Each toolkit gives its own measures, places the slots and draws; what is not
+//! a list of parameters (srsynth's modulation matrix) is a custom slot of the
+//! project.
 
+pub mod layout;
+pub mod view;
+
+use serde::Deserialize;
 use srparams::StaticKey;
 
 /// Where a widget's label goes (srsynth `RenderableLabelMode`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
 pub enum RenderableLabelMode {
     /// In a label column to the left of the widget.
     #[default]
@@ -42,7 +52,7 @@ pub enum WidgetDimension {
 /// How a parameter is drawn. The names of srsynth's `ParamRenderType`; only
 /// the kinds srui draws today (03/D33-A).
 #[non_exhaustive]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
 pub enum ParamRenderType {
     /// The value as text, for any parameter: a combo box for an enum or a
     /// bool, the number with `−` and `+` for a float or an integer.

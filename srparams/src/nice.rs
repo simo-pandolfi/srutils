@@ -21,7 +21,7 @@ use nice_plug::params::enums::EnumParamInner;
 use nice_plug::params::internals::ParamPtr;
 use nice_plug::params::{BoolParam, FloatParam, IntParam, ParamFlags, Params};
 
-use crate::access::{ParamReader, ParamWriter};
+use crate::access::{ParamKind, ParamReader, ParamWriter};
 use crate::key::ParamKey;
 use crate::table::{ParamRef, ParamTable, TableError};
 
@@ -107,6 +107,19 @@ impl NiceParamTable {
 // SAFETY, for every `unsafe` block below: the pointers come from the
 // `param_map()` of `_params`, which this table keeps alive.
 impl ParamReader for NiceParamTable {
+    fn find(&self, key: &ParamKey) -> Option<ParamRef> {
+        self.get(key)
+    }
+
+    fn kind(&self, p: ParamRef) -> ParamKind {
+        match self.param(p) {
+            NiceParam::Float(_) => ParamKind::Float,
+            NiceParam::Int(_) => ParamKind::Int,
+            NiceParam::Bool(_) => ParamKind::Bool,
+            NiceParam::Enum(_) => ParamKind::Enum,
+        }
+    }
+
     fn normalized(&self, p: ParamRef) -> f32 {
         unsafe { self.ptr(p).unmodulated_normalized_value() }
     }
@@ -154,6 +167,14 @@ pub struct NiceParams<'a> {
 }
 
 impl ParamReader for NiceParams<'_> {
+    fn find(&self, key: &ParamKey) -> Option<ParamRef> {
+        self.table.find(key)
+    }
+
+    fn kind(&self, p: ParamRef) -> ParamKind {
+        self.table.kind(p)
+    }
+
     fn normalized(&self, p: ParamRef) -> f32 {
         self.table.normalized(p)
     }

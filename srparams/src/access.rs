@@ -19,10 +19,24 @@
 //! Smoothing is not here: a written value becomes the target of the
 //! parameter's smoother on the audio thread, as before.
 
+use crate::key::ParamKey;
 use crate::table::ParamRef;
+
+/// Type of a parameter, as far as a UI needs it: a float or an integer moves up
+/// and down, a bool or an enum is chosen from a list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ParamKind {
+    Float,
+    Int,
+    Bool,
+    Enum,
+}
 
 /// Reading a parameter's value and description.
 pub trait ParamReader {
+    /// The parameter of `key`, if there is one.
+    fn find(&self, key: &ParamKey) -> Option<ParamRef>;
+    fn kind(&self, p: ParamRef) -> ParamKind;
     /// Current value, without modulation.
     fn normalized(&self, p: ParamRef) -> f32;
     fn default_normalized(&self, p: ParamRef) -> f32;

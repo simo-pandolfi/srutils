@@ -37,7 +37,7 @@ pub mod nice;
 pub mod static_key;
 pub mod table;
 
-pub use access::{ParamReader, ParamWriter};
+pub use access::{ParamKind, ParamReader, ParamWriter};
 pub use key::{KeyError, ParamKey, param_id};
 #[cfg(feature = "derive")]
 pub use module::ModuleParams;
