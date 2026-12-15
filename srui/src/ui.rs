@@ -48,6 +48,9 @@ pub enum ParamRenderType {
     /// bool, the number with `−` and `+` for a float or an integer.
     #[default]
     Text,
+    /// LED with click to toggle: a parameter with two values (`step_count() ==
+    /// Some(1)`).
+    SingleSwitch,
     /// Two-state pill switch: a parameter with two values (`step_count() ==
     /// Some(1)`), its texts on the two sides.
     DoubleSwitch,

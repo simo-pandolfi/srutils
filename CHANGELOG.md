@@ -21,6 +21,9 @@ Development tags are pre-release tags `v0.1.0-dev.N`.
 
 ### Added
 
+- On/off button and LED switch (plan 03, step 4b; `srui::egui::switch::{render_switch_single, render_switch_led}`,
+  `srui::egui::led::draw_led`), from srsynth; a double-click only resets. `ParamRenderType::SingleSwitch`, the LED as
+  in srsynth. Themes: `LedTheme`, `SingleSwitchTheme`.
 - Text widgets (plan 03, step 4b, D37-C; `srui::egui::text`): `render_text_number`, the value with `−` and `+`, wheel
   and double-click, for floats and integers; `render_choice_list`, a combo box for enums and bools, with the texts of
   `param_choices` or others. `ParamRenderType::Text`, now the default (D33-A), and `TextParamStyle`. From srsynth,

@@ -14,7 +14,7 @@ use srparams::{ParamReader, ParamRef};
 
 use crate::egui::slider::{render_slider_horizontal, render_slider_horizontal_core};
 use crate::egui::slot_style::CategoryWidgetStyles;
-use crate::egui::switch::render_switch_double;
+use crate::egui::switch::{render_switch_double, render_switch_led};
 use crate::egui::text::{param_choices, render_choice_list, render_text_number};
 use crate::ui::{ParamRenderType, RenderableLabelMode, WidgetDimension};
 
@@ -30,8 +30,10 @@ use crate::ui::{ParamRenderType, RenderableLabelMode, WidgetDimension};
 ///   draws).
 /// - [`ParamRenderType::DoubleSwitch`]: the switch, with the parameter's own
 ///   texts of its two values on the sides (`Off` / `On` for a `BoolParam`).
-///   For a parameter that has not two values it is a programming error: debug
-///   builds panic, release builds draw the slider.
+/// - [`ParamRenderType::SingleSwitch`]: the LED; `width` is not used.
+///
+/// A switch on a parameter that has not two values is a programming error:
+/// debug builds panic, release builds draw the slider.
 #[allow(clippy::too_many_arguments)]
 pub fn render_param(
     ui: &mut Ui,
@@ -100,7 +102,7 @@ fn draw<P: Param>(ui: &mut Ui, param: &P, a: &Args) -> Response {
             &a.widgets.text,
         ),
         ParamRenderType::DoubleSwitch => {
-            if param.step_count() == Some(1) {
+            if has_two_values(param, a) {
                 let left = param.normalized_value_to_string(0.0, false);
                 let right = param.normalized_value_to_string(1.0, false);
                 return render_switch_double(
@@ -116,15 +118,35 @@ fn draw<P: Param>(ui: &mut Ui, param: &P, a: &Args) -> Response {
                     a.label_mode,
                 );
             }
-            debug_assert!(
-                false,
-                "DoubleSwitch on `{}`, which has not two values",
-                a.name
-            );
+            slider(ui, param, a)
+        }
+        ParamRenderType::SingleSwitch => {
+            if has_two_values(param, a) {
+                return render_switch_led(
+                    ui,
+                    a.name,
+                    param,
+                    a.setter,
+                    &a.widgets.switch,
+                    a.dimension,
+                    a.label_mode,
+                );
+            }
             slider(ui, param, a)
         }
         ParamRenderType::SliderHorizontal => slider(ui, param, a),
     }
+}
+
+/// The parameter suits a switch; panics in debug builds if not.
+fn has_two_values<P: Param>(param: &P, a: &Args) -> bool {
+    let two = param.step_count() == Some(1);
+    debug_assert!(
+        two,
+        "{:?} on `{}`, which has not two values",
+        a.render, a.name
+    );
+    two
 }
 
 fn slider<P: Param>(ui: &mut Ui, param: &P, a: &Args) -> Response {

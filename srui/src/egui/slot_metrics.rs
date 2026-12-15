@@ -39,6 +39,8 @@ const SWITCH_SEGMENT_FONT_SIZE: f32 = 10.0;
 const SWITCH_LABEL_FONT_SIZE_COMPACT: f32 = 10.0;
 const SWITCH_LED_SIZE: f32 = 12.0;
 const SWITCH_LED_RADIUS: f32 = 5.0;
+/// Extra radius of the LED glow per layer.
+const LED_GLOW_RADIUS_STEP: f32 = 0.8;
 
 // ── Double switch (pill) ─────────────────────────────────────────────────────
 const TOGGLE_TRACK_PADDING: f32 = 3.0;
@@ -131,6 +133,8 @@ pub struct SingleSwitchMetrics {
     pub label_font_size_compact: f32,
     pub led_size: f32,
     pub led_radius: f32,
+    pub led_glow_radius_step: f32,
+    pub led_glow_alpha_weights: [f32; N_GLOW_ALPHA_WEIGHTS],
 }
 
 /// Two-state pill switch.
@@ -289,6 +293,8 @@ impl SlotMetrics {
                 label_font_size_compact: SWITCH_LABEL_FONT_SIZE_COMPACT,
                 led_size: SWITCH_LED_SIZE,
                 led_radius: SWITCH_LED_RADIUS,
+                led_glow_radius_step: LED_GLOW_RADIUS_STEP,
+                led_glow_alpha_weights: GLOW_ALPHA_WEIGHTS_6,
             },
             toggle: DoubleSwitchMetrics {
                 track_width: TOGGLE_TRACK_WIDTH,

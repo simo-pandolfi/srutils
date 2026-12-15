@@ -18,7 +18,9 @@
 //! - [`slot_style`]: the style of each widget kind and role.
 //! - [`label`]: labels and value text.
 //! - [`slider`]: horizontal slider for any parameter.
-//! - [`switch`]: two-state pill switch, for a parameter or a plain `bool`.
+//! - [`switch`]: on/off button, LED, two-state pill switch (also for a plain
+//!   `bool`).
+//! - [`led`]: a LED.
 //! - [`text`]: value with `−` and `+` buttons, combo box of the values.
 //! - [`param`]: a parameter drawn by key, with the widget of its
 //!   [`ParamRenderType`](crate::ui::ParamRenderType) (03/D32-A).
@@ -31,6 +33,7 @@ pub mod color;
 pub(crate) mod gesture;
 pub mod glow_coeff;
 pub mod label;
+pub mod led;
 pub mod param;
 pub mod slider;
 pub mod slot_colors;

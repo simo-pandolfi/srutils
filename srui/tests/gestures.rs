@@ -21,7 +21,7 @@ use nice_plug::prelude::*;
 use nice_plug_egui::widgets::ParamSlider;
 use srui::egui::slider::render_slider_horizontal;
 use srui::egui::slot_style::{SliderStyle, SlotStyle, SwitchStyle};
-use srui::egui::switch::render_switch_double;
+use srui::egui::switch::{render_switch_double, render_switch_led, render_switch_single};
 use srui::egui::theme::{Theme, ThemeRole};
 use srui::ui::{RenderableLabelMode, WidgetDimension};
 use srui_testkit::{Call, Driver, Recorder, click_then_drag, violations};
@@ -178,4 +178,41 @@ fn srui_switch_toggles_inside_a_gesture() {
             Call::End("Sequencer".into())
         ]
     );
+}
+
+#[test]
+fn button_and_led_toggle_and_a_double_click_resets() {
+    for led in [false, true] {
+        let recorder = Arc::new(Recorder::default());
+        let gui = GuiContext::new(recorder.clone());
+        let setter = gui.param_setter();
+        let on = BoolParam::new("On", true);
+        let style = switch_style(&Theme::dark());
+
+        let rect = Cell::new(Rect::NOTHING);
+        let mut ui_fn = |ui: &mut Ui| {
+            let draw = if led {
+                render_switch_led
+            } else {
+                render_switch_single
+            };
+            let dimension = WidgetDimension::Regular;
+            let mode = RenderableLabelMode::Left;
+            rect.set(draw(ui, "On", &on, &setter, &style, dimension, mode).rect);
+        };
+        let mut d = Driver::new();
+        d.frame(Vec::new(), &mut ui_fn);
+        let p = rect.get().center();
+
+        d.click(p, &mut ui_fn);
+        assert!(!on.value(), "led: {led}");
+        assert_eq!(recorder.calls().len(), 3, "led: {led}");
+        d.wait(1.0, &mut ui_fn);
+
+        // From the other state: the first click toggles to the default, the
+        // second must leave it there.
+        d.double_click(p, &mut ui_fn);
+        assert!(on.value(), "led: {led}");
+        assert!(recorder.violations().is_empty());
+    }
 }

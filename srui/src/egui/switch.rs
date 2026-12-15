@@ -3,30 +3,197 @@
 //
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! Two-state pill switch: `[label] [left value] [pill] [right value]`.
+//! Switches for a parameter with two states.
 //!
-//! Adapted from srsynth `gui/switch_widget.rs` (`render_switch_double`,
-//! `render_toggle_switch`, `handle_switch_interaction`). The drawing is shared
-//! by two widgets:
+//! - [`render_switch_single`]: `[label] [ON / OFF button]`;
+//! - [`render_switch_led`]: `[label] [LED]`;
+//! - the two-state pill: `[label] [left value] [pill] [right value]`.
+//!
+//! Adapted from srsynth `gui/switch_widget.rs` (`render_switch_single`,
+//! `render_switch_led`, `render_switch_double`, `render_toggle_switch`,
+//! `handle_switch_interaction`). The pill is shared by two widgets:
 //! - [`render_switch_double`]: a parameter with two states (bool, or a
 //!   two-value enum or integer), written through the host;
 //! - [`render_bool_switch`]: a plain `bool` of the editor (not a parameter),
 //!   without label.
 //!
-//! Difference from srsynth: `render_switch_double` takes a
-//! [`RenderableLabelMode`], so the caller can draw the label elsewhere
-//! (srsynth always draws it on the left).
+//! Differences from srsynth: every switch takes a [`RenderableLabelMode`], so
+//! the caller can draw the label elsewhere (srsynth always draws it on the
+//! left); a double-click only resets (there it also toggles).
 //!
 //! The value labels must be short (about three characters at the compact
 //! size, such as "Off"/"On"), otherwise they overflow outwards.
 
-use ::egui::{Align, Painter, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2};
+use ::egui::{
+    Align, Align2, FontId, Painter, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2,
+};
 use nice_plug::params::Param;
 use nice_plug::prelude::ParamSetter;
 
 use super::label::{render_label, render_label_with_margin};
+use super::led::draw_led;
 use super::slot_style::SwitchStyle;
 use crate::ui::{RenderableLabelMode, WidgetDimension};
+
+/// Click: the other state. Double-click: default value. Each write is a
+/// complete gesture.
+fn toggle_on_click<P: Param>(response: &Response, param: &P, setter: &ParamSetter) {
+    let target = if response.double_clicked() {
+        // Before clicked(): egui reports both on the second click.
+        param.default_normalized_value()
+    } else if response.clicked() {
+        if is_on(param) { 0.0 } else { 1.0 }
+    } else {
+        return;
+    };
+    setter.begin_set_parameter(param);
+    setter.set_parameter_normalized(param, target);
+    setter.end_set_parameter(param);
+}
+
+fn is_on<P: Param>(param: &P) -> bool {
+    param.unmodulated_normalized_value() > 0.5
+}
+
+/// On/off button (srsynth `render_switch_single`): `ON` or `OFF` on it.
+///
+/// - `label_mode`: [`RenderableLabelMode::Left`] draws `label` in the label
+///   column; any other mode draws none.
+/// - Click: the other state. Double-click: default value.
+///
+/// Returns the button's response.
+pub fn render_switch_single<P: Param>(
+    ui: &mut Ui,
+    label: &str,
+    param: &P,
+    setter: &ParamSetter,
+    style: &SwitchStyle,
+    dimension: WidgetDimension,
+    label_mode: RenderableLabelMode,
+) -> Response {
+    let c = &style.single_colors;
+    let m = &style.single_metrics;
+    let response = ui
+        .horizontal(|ui| {
+            if label_mode == RenderableLabelMode::Left {
+                render_label_with_margin(
+                    ui,
+                    label,
+                    Align::LEFT,
+                    style.left_margin,
+                    style.text_metrics.label_width,
+                    &style.text_metrics,
+                    dimension,
+                    style.label_color,
+                );
+            }
+            let (response, painter) =
+                ui.allocate_painter(Vec2::new(m.button_min_width, m.height), Sense::click());
+            toggle_on_click(&response, param, setter);
+
+            let (on, hovered) = (is_on(param), response.hovered());
+            let fill = match (on, hovered) {
+                (true, false) => c.on_fill,
+                (true, true) => c.on_hover_fill,
+                (false, false) => c.off_fill,
+                (false, true) => c.off_hover_fill,
+            };
+            let border = if hovered {
+                c.border_hover
+            } else {
+                c.border_normal
+            };
+            painter.rect_filled(response.rect, m.corner_radius, fill);
+            painter.rect_stroke(
+                response.rect,
+                m.corner_radius,
+                Stroke::new(m.border_width, border),
+                StrokeKind::Inside,
+            );
+            painter.text(
+                response.rect.center(),
+                Align2::CENTER_CENTER,
+                if on { "ON" } else { "OFF" },
+                FontId::proportional(m.button_font_size),
+                if on { c.text_on } else { c.text_off },
+            );
+            response
+        })
+        .inner;
+    response.on_hover_text_at_pointer(tooltip(param))
+}
+
+/// LED with click to toggle (srsynth `render_switch_led`), for enable and
+/// bypass flags.
+///
+/// `label_mode`: [`RenderableLabelMode::Left`] draws `label`, in the label
+/// column or, in compact rows, in a column of its own (srsynth's
+/// `label_width_led_switch`); any other mode draws none. Click and
+/// double-click as [`render_switch_single`]. Returns the LED's response.
+pub fn render_switch_led<P: Param>(
+    ui: &mut Ui,
+    label: &str,
+    param: &P,
+    setter: &ParamSetter,
+    style: &SwitchStyle,
+    dimension: WidgetDimension,
+    label_mode: RenderableLabelMode,
+) -> Response {
+    /// Centers the dot on the text of the label, not on its box.
+    const NUDGE_Y: f32 = 1.0;
+
+    let m = &style.single_metrics;
+    let response = ui
+        .horizontal(|ui| {
+            if label_mode == RenderableLabelMode::Left {
+                let t = &style.text_metrics;
+                if dimension == WidgetDimension::Compact {
+                    render_label(
+                        ui,
+                        label,
+                        t.label_width_led_switch,
+                        t.label_height,
+                        t.label_font_size,
+                        Align::LEFT,
+                        style.label_color,
+                    );
+                    ui.add_space(t.label_padding);
+                } else {
+                    render_label_with_margin(
+                        ui,
+                        label,
+                        Align::LEFT,
+                        style.left_margin,
+                        t.label_width,
+                        t,
+                        dimension,
+                        style.label_color,
+                    );
+                }
+            }
+            let (rect, response) = ui.allocate_exact_size(Vec2::splat(m.led_size), Sense::click());
+            toggle_on_click(&response, param, setter);
+
+            let on = is_on(param);
+            let led = &style.single_colors.led;
+            draw_led(
+                ui.painter(),
+                rect.center() + Vec2::new(0.0, NUDGE_Y),
+                m.led_radius,
+                m.led_glow_alpha_weights,
+                m.led_glow_radius_step,
+                if on { led.led_on } else { led.led_off },
+                on,
+            );
+            response
+        })
+        .inner;
+    response.on_hover_text_at_pointer(tooltip(param))
+}
+
+fn tooltip<P: Param>(param: &P) -> String {
+    format!("{}\n\nClick: toggle\nDouble-click: default", param.name())
+}
 
 /// The pill and its circle (srsynth `render_toggle_switch`).
 fn render_toggle_switch(
@@ -167,7 +334,7 @@ pub fn render_switch_double<P: Param>(
     dimension: WidgetDimension,
     label_mode: RenderableLabelMode,
 ) -> Response {
-    let is_right = param.unmodulated_normalized_value() > 0.5;
+    let is_right = is_on(param);
     let response = ui
         .horizontal(|ui| {
             if label_mode == RenderableLabelMode::Left {
@@ -194,16 +361,7 @@ pub fn render_switch_double<P: Param>(
         })
         .inner;
 
-    // double_clicked() before clicked(): egui reports both on the second click.
-    if response.double_clicked() {
-        setter.begin_set_parameter(param);
-        setter.set_parameter_normalized(param, param.default_normalized_value());
-        setter.end_set_parameter(param);
-    } else if response.clicked() {
-        setter.begin_set_parameter(param);
-        setter.set_parameter_normalized(param, if is_right { 0.0 } else { 1.0 });
-        setter.end_set_parameter(param);
-    }
+    toggle_on_click(&response, param, setter);
     response.on_hover_text_at_pointer(format!(
         "{}\n\nClick: {left_label} / {right_label}\nDouble-click: default",
         param.name()

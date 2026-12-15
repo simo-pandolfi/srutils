@@ -18,8 +18,8 @@
 //! the same lightness and chroma.
 //!
 //! Present: what the widgets of this crate use, plus slot frame, sub-section
-//! and header colors for the slot layout. The knob, single switch, segmented
-//! switch and LED themes come with their widgets. srsynth's top bar, profiler
+//! and header colors for the slot layout. The knob and segmented switch
+//! themes come with their widgets. srsynth's top bar, profiler
 //! and mod matrix themes stay in srsynth.
 
 use ::egui::{Color32, Context, CornerRadius, Margin, vec2};
@@ -158,6 +158,48 @@ pub struct TextTheme {
     pub header_color: Color32,
     /// Text of a parameter not found (error).
     pub error_text: Color32,
+}
+
+/// A LED: body on and off, border (srsynth `LEDTheme`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LedTheme {
+    pub led_on: Color32,
+    pub led_off: Color32,
+    pub led_border_normal: Color32,
+}
+
+impl LedTheme {
+    /// Green, dark theme.
+    pub fn dark_green() -> Self {
+        Self {
+            led_on: Color32::from_rgb(0, 255, 0),
+            led_off: Color32::from_gray(60),
+            led_border_normal: Color32::from_gray(120),
+        }
+    }
+
+    /// Green, light theme.
+    pub fn light_green() -> Self {
+        Self {
+            led_on: Color32::from_rgb(0, 180, 60),
+            led_off: Color32::from_rgb(200, 200, 210),
+            led_border_normal: Color32::from_gray(120),
+        }
+    }
+}
+
+/// On/off button, and the LED switch (srsynth `SingleSwitchTheme`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SingleSwitchTheme {
+    pub on_fill: Color32,
+    pub on_hover_fill: Color32,
+    pub off_fill: Color32,
+    pub off_hover_fill: Color32,
+    pub border: Color32,
+    pub border_hover: Color32,
+    pub text_on: Color32,
+    pub text_off: Color32,
+    pub led: LedTheme,
 }
 
 /// Two-state pill switch (srsynth `DoubleSwitchTheme`).
@@ -379,6 +421,7 @@ pub struct Theme {
 
     pub slot: SlotTheme,
     pub subsection: SubSectionTheme,
+    pub single_switch: SingleSwitchTheme,
     pub double_switch: DoubleSwitchTheme,
     /// Slider and text colors, one entry per [`ThemeRole`] (see
     /// [`Theme::category`]).
@@ -425,6 +468,17 @@ impl Theme {
             text: TextTheme {
                 header_color: Color32::from_rgb(150, 160, 180),
                 error_text: Color32::from_rgb(230, 80, 80),
+            },
+            single_switch: SingleSwitchTheme {
+                on_fill: base,
+                on_hover_fill: Color32::from_rgb(120, 170, 255),
+                off_fill: Color32::from_gray(80),
+                off_hover_fill: Color32::from_gray(100),
+                border: Color32::from_gray(120),
+                border_hover: Color32::WHITE,
+                text_on: Color32::WHITE,
+                text_off: Color32::from_gray(200),
+                led: LedTheme::dark_green(),
             },
             double_switch: DoubleSwitchTheme {
                 track_hover: Color32::from_gray(70),
@@ -500,6 +554,17 @@ impl Theme {
             text: TextTheme {
                 header_color: Color32::from_rgb(80, 80, 90),
                 error_text: Color32::from_rgb(180, 30, 30),
+            },
+            single_switch: SingleSwitchTheme {
+                on_fill: base,
+                on_hover_fill: Color32::from_rgb(70, 120, 220),
+                off_fill: Color32::from_rgb(200, 200, 210),
+                off_hover_fill: Color32::from_rgb(180, 180, 195),
+                border: Color32::from_rgb(160, 165, 180),
+                border_hover: Color32::from_rgb(20, 20, 30),
+                text_on: Color32::WHITE,
+                text_off: Color32::from_rgb(80, 80, 100),
+                led: LedTheme::light_green(),
             },
             double_switch: DoubleSwitchTheme {
                 track_hover: Color32::from_rgb(185, 190, 205),

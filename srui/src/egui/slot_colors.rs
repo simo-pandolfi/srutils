@@ -12,12 +12,11 @@
 //! quiet inside egui closures that also capture the editor.
 //!
 //! Present: the colors of the widgets of this crate and of the slot frame.
-//! The knob, single switch, segmented switch and LED colors come with their
-//! widgets; srsynth's profiler and mod matrix colors stay in srsynth.
+//! The knob and segmented switch colors come with their widgets; srsynth's profiler and mod matrix colors stay in srsynth.
 
 use ::egui::Color32;
 
-use super::theme::{CategoryTheme, Theme, ThemeRole};
+use super::theme::{CategoryTheme, LedTheme, Theme, ThemeRole};
 
 /// Role-independent text colors.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -26,6 +25,38 @@ pub struct TextColors {
     pub header: Color32,
     /// Missing parameters or lookup errors.
     pub error_text: Color32,
+}
+
+/// A LED.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LedColors {
+    pub led_on: Color32,
+    pub led_off: Color32,
+    pub led_border_normal: Color32,
+}
+
+impl LedColors {
+    fn from_theme(led: &LedTheme) -> Self {
+        Self {
+            led_on: led.led_on,
+            led_off: led.led_off,
+            led_border_normal: led.led_border_normal,
+        }
+    }
+}
+
+/// On/off button and LED switch.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SingleSwitchColors {
+    pub on_fill: Color32,
+    pub on_hover_fill: Color32,
+    pub off_fill: Color32,
+    pub off_hover_fill: Color32,
+    pub border_normal: Color32,
+    pub border_hover: Color32,
+    pub text_on: Color32,
+    pub text_off: Color32,
+    pub led: LedColors,
 }
 
 /// Two-state pill switch (track and circle).
@@ -147,6 +178,7 @@ pub struct SlotColors {
     pub categories: [CategoryColors; ThemeRole::COUNT],
     pub subsection: SubsectionColors,
     pub frame: SlotFrameColors,
+    pub single_switch: SingleSwitchColors,
     pub double_switch: DoubleSwitchColors,
 }
 
@@ -164,11 +196,23 @@ impl SlotColors {
 
     /// The snapshot of `t`.
     pub fn from_theme(t: &Theme) -> Self {
+        let s = &t.single_switch;
         let d = &t.double_switch;
         Self {
             text: TextColors {
                 header: t.text.header_color,
                 error_text: t.text.error_text,
+            },
+            single_switch: SingleSwitchColors {
+                on_fill: s.on_fill,
+                on_hover_fill: s.on_hover_fill,
+                off_fill: s.off_fill,
+                off_hover_fill: s.off_hover_fill,
+                border_normal: s.border,
+                border_hover: s.border_hover,
+                text_on: s.text_on,
+                text_off: s.text_off,
+                led: LedColors::from_theme(&s.led),
             },
             double_switch: DoubleSwitchColors {
                 track_hover: d.track_hover,
