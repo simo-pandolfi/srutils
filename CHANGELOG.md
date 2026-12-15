@@ -8,6 +8,10 @@ Development tags are pre-release tags `v0.1.0-dev.N`.
 
 ### Changed
 
+- Sliders drag with the left button only: the right one is for the enable parameter. The drag is in one place for every
+  widget; `srui::egui::slider::drag_travel` is no longer public.
+- `render_param`: the fill starts at the default value for a float or an integer whose range goes from negative to
+  positive values (srsynth's rule); before, always at the left end.
 - `srui` follows the structure of srsynth's GUI (plan 03, D23-A): `Theme` → `SlotColors`, `SlotLayout`,
   `SlotMetrics` → `SlotStyle` → one `SliderStyle` and `SwitchStyle` per `ThemeRole`. Replaces `WidgetStyles`,
   `metrics` and `style`. Colors and sizes of the slider and of the switch are unchanged.
@@ -21,6 +25,9 @@ Development tags are pre-release tags `v0.1.0-dev.N`.
 
 ### Added
 
+- Enable parameters (plan 03, step 4b): `render_slider_horizontal_with_bool`, switched by a right click and grey while
+  off; `render_text_number_with_bool`, with the on/off button in the row; `render_param_with_bool`, by key.
+  `srui-testkit`: `Driver::right_click`, `Driver::drag_with`.
 - On/off button and LED switch (plan 03, step 4b; `srui::egui::switch::{render_switch_single, render_switch_led}`,
   `srui::egui::led::draw_led`), from srsynth; a double-click only resets. `ParamRenderType::SingleSwitch`, the LED as
   in srsynth. Themes: `LedTheme`, `SingleSwitchTheme`.

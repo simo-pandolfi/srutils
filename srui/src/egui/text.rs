@@ -24,12 +24,13 @@
 use ::egui::{
     Align, Button, Color32, ComboBox, Label, Response, RichText, Sense, TextStyle, Ui, vec2,
 };
-use nice_plug::params::Param;
+use nice_plug::params::{BoolParam, Param};
 use nice_plug::prelude::ParamSetter;
 
-use super::gesture::{set_once, snapped};
+use super::gesture::{reset, set_once, snapped};
 use super::label::{format_param_value, render_label_with_margin};
-use super::slot_style::TextParamStyle;
+use super::slot_style::{SwitchStyle, TextParamStyle};
+use super::switch::render_switch_single;
 use crate::ui::{RenderableLabelMode, WidgetDimension};
 
 /// Normalized change of a continuous parameter per click on `−` or `+`.
@@ -111,6 +112,59 @@ fn stepped<P: Param>(param: &P, up: bool, fine: bool) -> f32 {
     } else {
         target
     }
+}
+
+/// `[label] [ON / OFF] [−] value [+]`: as [`render_text_number`], with the
+/// button of an enable parameter before the number (srsynth
+/// `render_text_param_impl` with `bool_param`).
+///
+/// The button is there only with the label ([`RenderableLabelMode::Left`]), as
+/// in srsynth: without it the row is for a cell too small for a button. `width`
+/// includes the button.
+#[allow(clippy::too_many_arguments)]
+pub fn render_text_number_with_bool<P: Param>(
+    ui: &mut Ui,
+    label: &str,
+    param: &P,
+    enable: &BoolParam,
+    setter: &ParamSetter,
+    dimension: WidgetDimension,
+    label_mode: RenderableLabelMode,
+    width: f32,
+    style: &TextParamStyle,
+    switch_style: &SwitchStyle,
+) -> Response {
+    if label_mode != RenderableLabelMode::Left {
+        return render_text_number(
+            ui, label, param, setter, dimension, label_mode, width, style,
+        );
+    }
+    ui.horizontal(|ui| {
+        render_switch_single(
+            ui,
+            label,
+            enable,
+            setter,
+            switch_style,
+            dimension,
+            label_mode,
+        );
+        let m = &switch_style.single_metrics;
+        ui.add_space(m.param_gap);
+        // The button, its gap and the space egui puts after it.
+        let used = m.button_min_width + m.param_gap + ui.spacing().item_spacing.x;
+        render_text_number(
+            ui,
+            label,
+            param,
+            setter,
+            dimension,
+            RenderableLabelMode::Hidden,
+            width - used,
+            style,
+        )
+    })
+    .inner
 }
 
 /// `[label] [−] value [+]` (srsynth `render_text_param_impl`, continuous
@@ -230,7 +284,7 @@ fn value_field<P: Param>(
         wheel(ui, &response, param, setter);
     }
     if response.double_clicked() {
-        set_once(param, setter, param.default_normalized_value());
+        reset(param, setter);
     }
 
     // After the interaction: the new value in the same frame.

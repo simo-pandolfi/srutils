@@ -6,13 +6,14 @@
 //! Horizontal slider for any nice-plug parameter.
 //!
 //! Adapted from srsynth `gui/slider_widget.rs` (`render_slider_horizontal`,
-//! `render_slider_horizontal_core`). Not yet here: the vertical slider and the
-//! variant with an enable switch.
+//! `render_slider_horizontal_with_bool`, `render_slider_horizontal_core`). Not
+//! yet here: the vertical slider.
 //!
 //! Interaction:
 //! - drag: relative change, Shift fine, Ctrl coarse;
 //! - click: jump to the position;
-//! - double-click: default value.
+//! - double-click: default value;
+//! - right click, with an enable parameter: on or off.
 //!
 //! Two fixes over srsynth (02/D24-A):
 //! 1. the gesture opens before the first value of a drag (`drag_started()` and
@@ -28,10 +29,13 @@ use ::egui::{
     Align, Align2, Color32, CornerRadius, FontId, Id, Painter, Pos2, Rect, Response, Sense, Stroke,
     StrokeKind, Ui, Vec2,
 };
-use nice_plug::params::Param;
+use nice_plug::params::{BoolParam, Param};
 use nice_plug::prelude::ParamSetter;
 
+use super::gesture;
 use super::label::{format_param_value, render_label_with_margin};
+use super::slot_colors::SliderColors;
+use super::slot_metrics::SliderMetrics;
 use super::slot_style::SliderStyle;
 use crate::ui::{RenderableLabelMode, WidgetDimension};
 
@@ -48,33 +52,10 @@ const VALUE_TEXT_EST_CHARS: f32 = 10.0;
 const VALUE_TEXT_AVG_CHAR_WIDTH_FACTOR: f32 = 0.58;
 /// Extra margin before the text goes back to the right side (no flicker).
 const VALUE_TEXT_HYSTERESIS_MARGIN: f32 = 6.0;
+/// Opacity of the value text of a disabled slider.
+const VALUE_TEXT_ALPHA_DISABLED: u8 = 140;
 /// Width of the border drawn around the track, in the fill color.
 const TRACK_BORDER_WIDTH: f32 = 0.75;
-
-/// State of a drag, kept in egui's memory under the slider's id.
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct DragState {
-    /// Normalized value when the drag started.
-    start: f32,
-    /// Normalized travel since then (start + travel stays in 0..=1).
-    travel: f32,
-}
-
-/// New travel after a drag step of `delta` (normalized, already scaled by
-/// the sensitivity), kept so that `start + travel` stays in 0..=1: dragging
-/// back from beyond an end moves the value at once.
-pub fn drag_travel(start: f32, travel: f32, delta: f32) -> f32 {
-    (start + travel + delta).clamp(0.0, 1.0) - start
-}
-
-/// Writes `target` (normalized) if the parameter, rounded to its steps, would
-/// change. The caller has opened the gesture.
-fn set_if_changed<P: Param>(param: &P, setter: &ParamSetter, target: f32, current: f32) {
-    let snapped = param.preview_normalized(param.preview_plain(target));
-    if snapped != current {
-        setter.set_parameter_normalized(param, snapped);
-    }
-}
 
 // ---- drawing (srsynth) --------------------------------------------------------
 
@@ -231,6 +212,20 @@ pub fn render_slider_horizontal<P: Param>(
     slider_width: f32,
     style: &SliderStyle,
 ) -> Response {
+    labelled(ui, label, label_mode, dimension, style, |ui| {
+        slider_core(ui, param, None, setter, style, slider_width, is_bipolar)
+    })
+}
+
+/// `[margin][label]`, the slider, `[margin]`.
+fn labelled(
+    ui: &mut Ui,
+    label: &str,
+    label_mode: RenderableLabelMode,
+    dimension: WidgetDimension,
+    style: &SliderStyle,
+    slider: impl FnOnce(&mut Ui) -> Response,
+) -> Response {
     ui.horizontal(|ui| {
         if label_mode == RenderableLabelMode::Left {
             render_label_with_margin(
@@ -244,12 +239,38 @@ pub fn render_slider_horizontal<P: Param>(
                 style.label_color,
             );
         }
-        let response =
-            render_slider_horizontal_core(ui, param, setter, style, slider_width, is_bipolar);
+        let response = slider(ui);
         ui.add_space(style.right_margin);
         response
     })
     .inner
+}
+
+/// Horizontal slider with an enable parameter (srsynth
+/// `render_slider_horizontal_with_bool`), such as an amount of modulation that
+/// can be switched off.
+///
+/// As [`render_slider_horizontal`], and:
+/// - right click on the slider: `enable` on or off;
+/// - while `enable` is off the slider is grey, without glow, and its value
+///   struck through. It can still be moved.
+#[allow(clippy::too_many_arguments)]
+pub fn render_slider_horizontal_with_bool<P: Param>(
+    ui: &mut Ui,
+    label: &str,
+    param: &P,
+    enable: &BoolParam,
+    setter: &ParamSetter,
+    dimension: WidgetDimension,
+    is_bipolar: bool,
+    label_mode: RenderableLabelMode,
+    slider_width: f32,
+    style: &SliderStyle,
+) -> Response {
+    let enable = Some(enable);
+    labelled(ui, label, label_mode, dimension, style, |ui| {
+        slider_core(ui, param, enable, setter, style, slider_width, is_bipolar)
+    })
 }
 
 /// The slider alone, `width` points wide (srsynth
@@ -262,8 +283,55 @@ pub fn render_slider_horizontal_core<P: Param>(
     width: f32,
     bipolar: bool,
 ) -> Response {
+    slider_core(ui, param, None, setter, style, width, bipolar)
+}
+
+/// Colors of the track and of the fill.
+fn track_and_fill(
+    c: &SliderColors,
+    enabled: bool,
+    hovered: bool,
+    dragged: bool,
+) -> (Color32, Color32) {
+    let track = match (enabled, hovered) {
+        (true, false) => c.track_normal,
+        (true, true) => c.track_hover,
+        (false, false) => c.track_disabled,
+        (false, true) => c.track_disabled_hover,
+    };
+    let fill = match (enabled, dragged) {
+        (true, false) => c.fill_normal,
+        (true, true) => c.fill_dragged,
+        (false, false) => c.fill_disabled,
+        (false, true) => c.fill_disabled_dragged,
+    };
+    (track, fill)
+}
+
+/// Sensitivity of the drag for the keys held: Shift fine, Ctrl coarse.
+fn drag_multiplier(ui: &Ui, m: &SliderMetrics) -> f32 {
+    ui.input(|i| {
+        if i.modifiers.shift {
+            m.drag_multiplier_fine
+        } else if i.modifiers.command || i.modifiers.ctrl {
+            m.drag_multiplier_coarse
+        } else {
+            m.drag_multiplier_normal
+        }
+    })
+}
+
+/// The slider alone, with or without its enable parameter.
+pub(crate) fn slider_core<P: Param>(
+    ui: &mut Ui,
+    param: &P,
+    enable: Option<&BoolParam>,
+    setter: &ParamSetter,
+    style: &SliderStyle,
+    width: f32,
+    bipolar: bool,
+) -> Response {
     let c = &style.colors;
-    let sm = &style.slider_metrics;
     let m = &style.hslider_metrics;
 
     let center_normalized = if bipolar {
@@ -271,7 +339,6 @@ pub fn render_slider_horizontal_core<P: Param>(
     } else {
         0.0
     };
-    let normalized = param.unmodulated_normalized_value();
 
     // Painting area with Sense::hover; the interaction has its own stable id,
     // derived from the parameter name, so egui tracks clicks and drags across
@@ -282,81 +349,29 @@ pub fn render_slider_horizontal_core<P: Param>(
     let response = ui.interact(rect, slider_id, Sense::click_and_drag());
 
     // ── Interaction ──────────────────────────────────────────────────────
-    let drag_id = slider_id.with("drag");
-    if response.drag_started() {
-        // Before the first value of the drag (fix 1).
-        setter.begin_set_parameter(param);
-        ui.data_mut(|d| {
-            d.insert_temp(
-                drag_id,
-                DragState {
-                    start: normalized,
-                    travel: 0.0,
-                },
-            )
-        });
-    }
-    if response.dragged() {
-        let sens = if ui.input(|i| i.modifiers.shift) {
-            sm.drag_multiplier_fine
-        } else if ui.input(|i| i.modifiers.command || i.modifiers.ctrl) {
-            sm.drag_multiplier_coarse
-        } else {
-            sm.drag_multiplier_normal
-        };
-        let delta = response.drag_delta().x / width * sens;
-        let mut state = ui
-            .data(|d| d.get_temp::<DragState>(drag_id))
-            .unwrap_or(DragState {
-                start: normalized,
-                travel: 0.0,
-            });
-        // From the start value, not from the current one (fix 2).
-        state.travel = drag_travel(state.start, state.travel, delta);
-        ui.data_mut(|d| d.insert_temp(drag_id, state));
-        set_if_changed(param, setter, state.start + state.travel, normalized);
-    }
-    if response.drag_stopped() {
-        setter.end_set_parameter(param);
-        ui.data_mut(|d| d.remove::<DragState>(drag_id));
-    }
-
+    let delta = response.drag_delta().x / width * drag_multiplier(ui, &style.slider_metrics);
+    let dragged = gesture::drag(ui, &response, param, setter, delta);
     // double_clicked() before clicked(): egui reports both on the second click.
     if response.double_clicked() {
-        setter.begin_set_parameter(param);
-        setter.set_parameter_normalized(param, param.default_normalized_value());
-        setter.end_set_parameter(param);
+        gesture::reset(param, setter);
     } else if response.clicked()
-        && !response.dragged()
         && let Some(p) = response.interact_pointer_pos()
     {
-        let target = ((p.x - rect.min.x) / width).clamp(0.0, 1.0);
-        setter.begin_set_parameter(param);
-        set_if_changed(param, setter, target, normalized);
-        setter.end_set_parameter(param);
+        gesture::set_once(param, setter, (p.x - rect.min.x) / width);
     }
+    let enabled = gesture::enable_on_right_click(&response, enable, setter);
 
     // ── Drawing (with the value after the interaction) ──────────────────
     let normalized = param.unmodulated_normalized_value();
     let hovered = response.hovered();
-    let dragged = response.dragged();
+    let glow = c.is_dark && enabled;
 
     let track = Rect::from_min_size(
         Pos2::new(rect.min.x, rect.center().y - m.track_height / 2.0),
         Vec2::new(width, m.track_height),
     );
-    let track_color = if hovered {
-        c.track_hover
-    } else {
-        c.track_normal
-    };
+    let (track_color, fill_color) = track_and_fill(c, enabled, hovered, dragged);
     painter.rect_filled(track, m.travel_rounding, track_color);
-
-    let fill_color = if dragged {
-        c.fill_dragged
-    } else {
-        c.fill_normal
-    };
     painter.rect_stroke(
         track,
         m.travel_rounding,
@@ -375,16 +390,12 @@ pub fn render_slider_horizontal_core<P: Param>(
             Stroke::new(1.0, c.tick),
         );
         if (cx - hx).abs() > 0.5 {
-            let r = if c.is_dark {
-                inset_y(track, 1.0)
-            } else {
-                track
-            };
+            let r = if glow { inset_y(track, 1.0) } else { track };
             let fill = Rect::from_min_max(
                 Pos2::new(cx.min(hx), r.min.y),
                 Pos2::new(cx.max(hx), r.max.y),
             );
-            if c.is_dark {
+            if glow {
                 draw_fill_glow(style, &painter, fill, fill_color, FlatSide::All);
             } else {
                 painter.rect_filled(fill, CornerRadius::ZERO, fill_color);
@@ -392,7 +403,7 @@ pub fn render_slider_horizontal_core<P: Param>(
         }
     } else {
         let fw = hx - rect.min.x;
-        if c.is_dark {
+        if glow {
             let r = inset_y(track, 1.0);
             let fill = Rect::from_min_size(r.min, Vec2::new(fw, r.height()));
             draw_fill_glow(style, &painter, fill, fill_color, FlatSide::Right);
@@ -436,39 +447,38 @@ pub fn render_slider_horizontal_core<P: Param>(
     } else {
         (Pos2::new(left_x, y), Align2::LEFT_BOTTOM)
     };
-    painter.text(
+    let color = value_color(c, enabled);
+    let text_rect = painter.text(
         anchor,
         align,
         format_param_value(param),
         FontId::proportional(m.value_font_size),
-        c.value_text,
+        color,
     );
+    if !enabled {
+        let l = c.disabled_line;
+        painter.line_segment(
+            [text_rect.left_center(), text_rect.right_center()],
+            Stroke::new(
+                1.0,
+                Color32::from_rgba_unmultiplied(l.r(), l.g(), l.b(), color.a()),
+            ),
+        );
+    }
 
-    response
+    match enable {
+        Some(enable) => response.on_hover_text_at_pointer(gesture::enable_tooltip(param, enable)),
+        None => response,
+    }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn travel_accumulates_small_steps() {
-        // 100 frames of 0.001: a stepped parameter with 1/31 per step moves
-        // three steps, which per-frame rounding would have lost.
-        let start = 0.0;
-        let mut travel = 0.0;
-        for _ in 0..100 {
-            travel = drag_travel(start, travel, 0.001);
-        }
-        assert!((travel - 0.1).abs() < 1e-5, "{travel}");
-    }
-
-    #[test]
-    fn travel_stops_at_the_ends_and_comes_back_at_once() {
-        let start = 0.9;
-        let travel = drag_travel(start, 0.0, 0.5);
-        assert!((start + travel - 1.0).abs() < 1e-6);
-        let back = drag_travel(start, travel, -0.05);
-        assert!((start + back - 0.95).abs() < 1e-6);
-    }
+/// Value text, dimmed while the parameter is disabled.
+fn value_color(c: &SliderColors, enabled: bool) -> Color32 {
+    let t = c.value_text;
+    let alpha = if enabled {
+        255
+    } else {
+        VALUE_TEXT_ALPHA_DISABLED
+    };
+    Color32::from_rgba_unmultiplied(t.r(), t.g(), t.b(), alpha)
 }

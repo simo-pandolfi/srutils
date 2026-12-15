@@ -8,14 +8,19 @@
 //! `unsafe` for the caller (srsynth: `render_param_widget`).
 
 use egui::{Response, Ui};
-use nice_plug::prelude::{Param, ParamSetter};
+use nice_plug::prelude::{BoolParam, Param, ParamSetter};
 use srparams::nice::{NiceParam, NiceParamTable};
 use srparams::{ParamReader, ParamRef};
 
-use crate::egui::slider::{render_slider_horizontal, render_slider_horizontal_core};
+use crate::egui::gesture::is_bipolar;
+use crate::egui::slider::{
+    render_slider_horizontal, render_slider_horizontal_with_bool, slider_core,
+};
 use crate::egui::slot_style::CategoryWidgetStyles;
 use crate::egui::switch::{render_switch_double, render_switch_led};
-use crate::egui::text::{param_choices, render_choice_list, render_text_number};
+use crate::egui::text::{
+    param_choices, render_choice_list, render_text_number, render_text_number_with_bool,
+};
 use crate::ui::{ParamRenderType, RenderableLabelMode, WidgetDimension};
 
 /// Draws parameter `p` of `table` as `render` says, `width` wide, with the
@@ -34,6 +39,10 @@ use crate::ui::{ParamRenderType, RenderableLabelMode, WidgetDimension};
 ///
 /// A switch on a parameter that has not two values is a programming error:
 /// debug builds panic, release builds draw the slider.
+///
+/// The fill of a slider starts at the default value when the range of a float or
+/// integer goes from negative to positive values, otherwise at the left end (as
+/// in srsynth).
 #[allow(clippy::too_many_arguments)]
 pub fn render_param(
     ui: &mut Ui,
@@ -46,10 +55,9 @@ pub fn render_param(
     dimension: WidgetDimension,
     label_mode: RenderableLabelMode,
 ) -> Response {
-    let param = table.param(p);
     let args = Args {
         name: table.name(p),
-        as_list: matches!(param, NiceParam::Bool(_) | NiceParam::Enum(_)),
+        enable: None,
         render,
         setter,
         widgets,
@@ -57,19 +65,84 @@ pub fn render_param(
         dimension,
         label_mode,
     };
+    draw(ui, table.param(p), &args)
+}
+
+/// [`render_param`] with an enable parameter (srsynth
+/// `render_param_widget_with_bool`), such as an amount of modulation and its
+/// switch.
+///
+/// - Slider: right click switches `enable`; grey while it is off.
+/// - `Text` of a float or an integer: the on/off button of `enable` between
+///   the label and the number, if there is a label.
+/// - Other ways to draw: `enable` is not shown, as in srsynth.
+///
+/// `enable` must be a `BoolParam`: otherwise debug builds panic and release
+/// builds draw the parameter without it.
+#[allow(clippy::too_many_arguments)]
+pub fn render_param_with_bool(
+    ui: &mut Ui,
+    table: &NiceParamTable,
+    p: ParamRef,
+    enable: ParamRef,
+    render: ParamRenderType,
+    setter: &ParamSetter,
+    widgets: &CategoryWidgetStyles,
+    width: f32,
+    dimension: WidgetDimension,
+    label_mode: RenderableLabelMode,
+) -> Response {
+    let enable = match table.param(enable) {
+        NiceParam::Bool(b) => Some(b),
+        _ => {
+            debug_assert!(false, "`{}` is not a bool", table.name(enable));
+            None
+        }
+    };
+    let args = Args {
+        name: table.name(p),
+        enable,
+        render,
+        setter,
+        widgets,
+        width,
+        dimension,
+        label_mode,
+    };
+    draw(ui, table.param(p), &args)
+}
+
+/// The parameter with its type: what the type alone decides is settled here.
+fn draw(ui: &mut Ui, param: NiceParam, args: &Args) -> Response {
     match param {
-        NiceParam::Float(param) => draw(ui, param, &args),
-        NiceParam::Int(param) => draw(ui, param, &args),
-        NiceParam::Bool(param) => draw(ui, param, &args),
-        NiceParam::Enum(param) => draw(ui, param, &args),
+        NiceParam::Float(p) => {
+            let bipolar = is_bipolar(p.preview_plain(0.0), p.preview_plain(1.0));
+            draw_as(ui, p, Kind::Number { bipolar }, args)
+        }
+        NiceParam::Int(p) => {
+            let bipolar = is_bipolar(p.preview_plain(0.0) as f32, p.preview_plain(1.0) as f32);
+            draw_as(ui, p, Kind::Number { bipolar }, args)
+        }
+        NiceParam::Bool(p) => draw_as(ui, p, Kind::Choice, args),
+        NiceParam::Enum(p) => draw_as(ui, p, Kind::Choice, args),
     }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    /// Float or integer.
+    Number {
+        /// Negative and positive values.
+        bipolar: bool,
+    },
+    /// Enum or bool.
+    Choice,
 }
 
 /// What the widget needs besides the parameter.
 struct Args<'a> {
     name: &'a str,
-    /// `Text` is a combo box.
-    as_list: bool,
+    enable: Option<&'a BoolParam>,
     render: ParamRenderType,
     setter: &'a ParamSetter<'a>,
     widgets: &'a CategoryWidgetStyles,
@@ -78,9 +151,9 @@ struct Args<'a> {
     label_mode: RenderableLabelMode,
 }
 
-fn draw<P: Param>(ui: &mut Ui, param: &P, a: &Args) -> Response {
+fn draw_as<P: Param>(ui: &mut Ui, param: &P, kind: Kind, a: &Args) -> Response {
     match a.render {
-        ParamRenderType::Text if a.as_list => render_choice_list(
+        ParamRenderType::Text if kind == Kind::Choice => render_choice_list(
             ui,
             a.name,
             &param_choices(param),
@@ -91,16 +164,30 @@ fn draw<P: Param>(ui: &mut Ui, param: &P, a: &Args) -> Response {
             a.width,
             &a.widgets.text,
         ),
-        ParamRenderType::Text => render_text_number(
-            ui,
-            a.name,
-            param,
-            a.setter,
-            a.dimension,
-            a.label_mode,
-            a.width,
-            &a.widgets.text,
-        ),
+        ParamRenderType::Text => match a.enable {
+            Some(enable) => render_text_number_with_bool(
+                ui,
+                a.name,
+                param,
+                enable,
+                a.setter,
+                a.dimension,
+                a.label_mode,
+                a.width,
+                &a.widgets.text,
+                &a.widgets.switch,
+            ),
+            None => render_text_number(
+                ui,
+                a.name,
+                param,
+                a.setter,
+                a.dimension,
+                a.label_mode,
+                a.width,
+                &a.widgets.text,
+            ),
+        },
         ParamRenderType::DoubleSwitch => {
             if has_two_values(param, a) {
                 let left = param.normalized_value_to_string(0.0, false);
@@ -118,7 +205,7 @@ fn draw<P: Param>(ui: &mut Ui, param: &P, a: &Args) -> Response {
                     a.label_mode,
                 );
             }
-            slider(ui, param, a)
+            slider(ui, param, kind, a)
         }
         ParamRenderType::SingleSwitch => {
             if has_two_values(param, a) {
@@ -132,9 +219,9 @@ fn draw<P: Param>(ui: &mut Ui, param: &P, a: &Args) -> Response {
                     a.label_mode,
                 );
             }
-            slider(ui, param, a)
+            slider(ui, param, kind, a)
         }
-        ParamRenderType::SliderHorizontal => slider(ui, param, a),
+        ParamRenderType::SliderHorizontal => slider(ui, param, kind, a),
     }
 }
 
@@ -149,20 +236,35 @@ fn has_two_values<P: Param>(param: &P, a: &Args) -> bool {
     two
 }
 
-fn slider<P: Param>(ui: &mut Ui, param: &P, a: &Args) -> Response {
+fn slider<P: Param>(ui: &mut Ui, param: &P, kind: Kind, a: &Args) -> Response {
+    let bipolar = kind == Kind::Number { bipolar: true };
+    let style = &a.widgets.slider;
     if a.label_mode == RenderableLabelMode::Hidden {
-        render_slider_horizontal_core(ui, param, a.setter, &a.widgets.slider, a.width, false)
-    } else {
-        render_slider_horizontal(
+        return slider_core(ui, param, a.enable, a.setter, style, a.width, bipolar);
+    }
+    match a.enable {
+        Some(enable) => render_slider_horizontal_with_bool(
+            ui,
+            a.name,
+            param,
+            enable,
+            a.setter,
+            a.dimension,
+            bipolar,
+            a.label_mode,
+            a.width,
+            style,
+        ),
+        None => render_slider_horizontal(
             ui,
             a.name,
             param,
             a.setter,
             a.dimension,
-            false,
+            bipolar,
             a.label_mode,
             a.width,
-            &a.widgets.slider,
-        )
+            style,
+        ),
     }
 }

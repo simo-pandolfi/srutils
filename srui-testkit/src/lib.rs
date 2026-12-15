@@ -199,6 +199,13 @@ impl Driver {
         self.frame(vec![button(p, false)], &mut ui_fn);
     }
 
+    /// [`Driver::click`] with the secondary (right) button.
+    pub fn right_click(&mut self, p: Pos2, mut ui_fn: impl FnMut(&mut Ui)) {
+        let right = PointerButton::Secondary;
+        self.frame(vec![moved(p), button_of(right, p, true)], &mut ui_fn);
+        self.frame(vec![button_of(right, p, false)], &mut ui_fn);
+    }
+
     /// Two clicks at `p` close in time: four frames.
     pub fn double_click(&mut self, p: Pos2, mut ui_fn: impl FnMut(&mut Ui)) {
         self.click(p, &mut ui_fn);
@@ -224,14 +231,26 @@ impl Driver {
 
     /// Presses the primary button in `from`, moves by `step` at each of
     /// `frames` frames, then releases it.
-    pub fn drag(&mut self, from: Pos2, step: Vec2, frames: usize, mut ui_fn: impl FnMut(&mut Ui)) {
+    pub fn drag(&mut self, from: Pos2, step: Vec2, frames: usize, ui_fn: impl FnMut(&mut Ui)) {
+        self.drag_with(PointerButton::Primary, from, step, frames, ui_fn);
+    }
+
+    /// [`Driver::drag`] with another button.
+    pub fn drag_with(
+        &mut self,
+        which: PointerButton,
+        from: Pos2,
+        step: Vec2,
+        frames: usize,
+        mut ui_fn: impl FnMut(&mut Ui),
+    ) {
         let mut p = from;
-        self.frame(vec![moved(p), button(p, true)], &mut ui_fn);
+        self.frame(vec![moved(p), button_of(which, p, true)], &mut ui_fn);
         for _ in 0..frames {
             p += step;
             self.frame(vec![moved(p)], &mut ui_fn);
         }
-        self.frame(vec![button(p, false)], &mut ui_fn);
+        self.frame(vec![button_of(which, p, false)], &mut ui_fn);
     }
 }
 
@@ -242,9 +261,14 @@ pub fn moved(p: Pos2) -> Event {
 
 /// The primary button pressed or released in `p`.
 pub fn button(p: Pos2, pressed: bool) -> Event {
+    button_of(PointerButton::Primary, p, pressed)
+}
+
+/// Button `which` pressed or released in `p`.
+pub fn button_of(which: PointerButton, p: Pos2, pressed: bool) -> Event {
     Event::PointerButton {
         pos: p,
-        button: PointerButton::Primary,
+        button: which,
         pressed,
         modifiers: Modifiers::NONE,
     }
