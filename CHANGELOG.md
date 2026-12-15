@@ -25,6 +25,9 @@ Development tags are pre-release tags `v0.1.0-dev.N`.
 
 ### Added
 
+- Segmented switch (plan 03, step 4b; `srui::egui::segmented::render_switch_segmented`) and
+  `ParamRenderType::Segmented`: the values of a stepped parameter, or a part of them, as adjacent buttons. Themes:
+  `SegmentedSwitchTheme`.
 - Knob (plan 03, step 4b; `srui::egui::knob`), in three sizes, with or without an enable parameter (the LED at its
   center), and `ParamRenderType::{KnobSmall, KnobMedium, KnobLarge}`. From srsynth, with the gesture opened before the
   first value of a drag. Themes: `KnobTheme`, one per role.

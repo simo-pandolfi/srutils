@@ -10,14 +10,12 @@
 //! one style per widget kind and per [`ThemeRole`]. A widget takes only its
 //! own style ([`SliderStyle`], [`KnobStyle`], [`SwitchStyle`],
 //! [`TextParamStyle`]), never the theme.
-//!
-//! The segmented switch colors join with its widget.
 
 use ::egui::Color32;
 
 use super::glow_coeff::N_GLOW_ALPHA_WEIGHTS;
 use super::slot_colors::{
-    DoubleSwitchColors, KnobColors, SingleSwitchColors, SliderColors, SlotColors,
+    DoubleSwitchColors, KnobColors, SegmentColors, SingleSwitchColors, SliderColors, SlotColors,
 };
 use super::slot_layout::SlotLayout;
 use super::slot_metrics::{
@@ -51,8 +49,7 @@ pub struct KnobStyle {
     pub label_font_size: f32,
 }
 
-/// Switch style: on/off button, LED, two-state pill. The segmented switch adds
-/// its colors here.
+/// Switch style: on/off button, LED, two-state pill, segments.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SwitchStyle {
     pub single_colors: SingleSwitchColors,
@@ -60,6 +57,7 @@ pub struct SwitchStyle {
     pub single_metrics: SingleSwitchMetrics,
     pub double_colors: DoubleSwitchColors,
     pub double_metrics: DoubleSwitchMetrics,
+    pub segment_colors: SegmentColors,
     pub text_metrics: TextMetrics,
     pub label_color: Color32,
     pub left_margin: f32,
@@ -188,6 +186,7 @@ impl SlotStyle {
                     single_metrics: metrics.switch,
                     double_colors: colors.double_switch,
                     double_metrics: metrics.toggle,
+                    segment_colors: colors.segment,
                     text_metrics: metrics.text,
                     label_color: c.label,
                     left_margin: metrics.left_margin,

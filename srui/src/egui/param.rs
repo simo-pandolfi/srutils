@@ -14,6 +14,7 @@ use srparams::{ParamReader, ParamRef};
 
 use crate::egui::gesture::is_bipolar;
 use crate::egui::knob::{KnobSize, knob};
+use crate::egui::segmented::render_switch_segmented;
 use crate::egui::slider::{
     render_slider_horizontal, render_slider_horizontal_with_bool, slider_core,
 };
@@ -44,9 +45,12 @@ use crate::ui::{ParamRenderType, RenderableLabelMode, WidgetDimension};
 /// - [`ParamRenderType::DoubleSwitch`]: the switch, with the parameter's own
 ///   texts of its two values on the sides (`Off` / `On` for a `BoolParam`).
 /// - [`ParamRenderType::SingleSwitch`]: the LED; `width` is not used.
+/// - [`ParamRenderType::Segmented`]: a button for each of the parameter's own
+///   texts; with `label_mode` `Nospace` they take the label's column too.
 ///
-/// A switch on a parameter that has not two values is a programming error:
-/// debug builds panic, release builds draw the slider.
+/// A switch on a parameter that has not two values, or segments on a continuous
+/// one, are programming errors: debug builds panic, release builds draw the
+/// slider.
 ///
 /// The fill of a slider or knob starts at the default value when the range of a float or
 /// integer goes from negative to positive values, otherwise at the left end (as
@@ -231,6 +235,23 @@ fn draw_as<P: Param>(ui: &mut Ui, param: &P, kind: Kind, a: &Args) -> Response {
             slider(ui, param, kind, a)
         }
         ParamRenderType::SliderHorizontal => slider(ui, param, kind, a),
+        ParamRenderType::Segmented => {
+            if param.step_count().is_some() {
+                return render_switch_segmented(
+                    ui,
+                    a.name,
+                    &param_choices(param),
+                    param,
+                    a.setter,
+                    a.label_mode,
+                    a.width,
+                    &a.widgets.switch,
+                    a.dimension,
+                );
+            }
+            debug_assert!(false, "Segmented on `{}`, which is continuous", a.name);
+            slider(ui, param, kind, a)
+        }
         ParamRenderType::KnobSmall => draw_knob(ui, param, KnobSize::Small, kind, a),
         ParamRenderType::KnobMedium => draw_knob(ui, param, KnobSize::Medium, kind, a),
         ParamRenderType::KnobLarge => draw_knob(ui, param, KnobSize::Large, kind, a),

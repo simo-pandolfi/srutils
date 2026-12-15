@@ -18,8 +18,7 @@
 //! the same lightness and chroma.
 //!
 //! Present: what the widgets of this crate use, plus slot frame, sub-section
-//! and header colors for the slot layout. The segmented switch theme
-//! comes with its widget. srsynth's top bar, profiler
+//! and header colors for the slot layout. srsynth's top bar, profiler
 //! and mod matrix themes stay in srsynth.
 
 use ::egui::{Color32, Context, CornerRadius, Margin, vec2};
@@ -237,6 +236,18 @@ pub struct DoubleSwitchTheme {
     pub circle_glow: Color32,
 }
 
+/// Segmented switch (srsynth `SegmentedSwitchTheme`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SegmentedSwitchTheme {
+    pub selected_fill: Color32,
+    pub selected_hover: Color32,
+    pub normal_fill: Color32,
+    pub normal_hover: Color32,
+    pub text_selected: Color32,
+    pub text_normal: Color32,
+    pub border: Color32,
+}
+
 /// Horizontal and vertical slider (srsynth `SliderTheme`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SliderTheme {
@@ -360,6 +371,14 @@ impl SliderTheme {
         )
     }
 }
+
+/// Selected segment, dark theme: Oklch steps from the base color of `Main`
+/// (srsynth `segment_*` of `DARK_RECIPE`; its light theme has literal colors).
+const SEGMENT_SELECTED_DL: f32 = -0.254;
+const SEGMENT_SELECTED_CK: f32 = 0.741;
+/// Selected segment under the mouse, dark theme.
+const SEGMENT_HOVER_DL: f32 = -0.075;
+const SEGMENT_HOVER_CK: f32 = 1.011;
 
 /// Body of every knob, dark theme.
 const DARK_KNOB_BODY: Color32 = Color32::from_rgb(40, 45, 55);
@@ -501,6 +520,7 @@ pub struct Theme {
     pub subsection: SubSectionTheme,
     pub single_switch: SingleSwitchTheme,
     pub double_switch: DoubleSwitchTheme,
+    pub segmented_switch: SegmentedSwitchTheme,
     /// Slider, knob and text colors, one entry per [`ThemeRole`] (see
     /// [`Theme::category`]).
     pub categories: [CategoryTheme; ThemeRole::COUNT],
@@ -580,6 +600,15 @@ impl Theme {
                 circle_hover: Color32::from_rgb(120, 170, 255),
                 circle_inner: Color32::from_rgb(80, 130, 235),
                 circle_glow: Color32::from_rgba_premultiplied(100, 150, 255, 40),
+            },
+            segmented_switch: SegmentedSwitchTheme {
+                selected_fill: oklch_adjust(base, SEGMENT_SELECTED_DL, SEGMENT_SELECTED_CK),
+                selected_hover: oklch_adjust(base, SEGMENT_HOVER_DL, SEGMENT_HOVER_CK),
+                normal_fill: Color32::from_gray(50),
+                normal_hover: Color32::from_gray(75),
+                text_selected: Color32::WHITE,
+                text_normal: Color32::from_gray(180),
+                border: Color32::from_gray(100),
             },
             categories: categories_from(main, modulation),
             slot: SlotTheme {
@@ -678,6 +707,15 @@ impl Theme {
                 circle_hover: Color32::from_rgb(70, 120, 220),
                 circle_inner: Color32::from_rgb(30, 80, 180),
                 circle_glow: Color32::from_rgba_premultiplied(50, 100, 200, 40),
+            },
+            segmented_switch: SegmentedSwitchTheme {
+                selected_fill: base,
+                selected_hover: Color32::from_rgb(70, 120, 220),
+                normal_fill: Color32::from_rgb(220, 220, 230),
+                normal_hover: Color32::from_rgb(200, 200, 215),
+                text_selected: Color32::WHITE,
+                text_normal: Color32::from_rgb(80, 80, 100),
+                border: Color32::from_rgb(170, 175, 190),
             },
             categories: categories_from(main, modulation),
             slot: SlotTheme {
@@ -792,9 +830,6 @@ fn categories_from(
 /// multiplies the chroma; the hue never changes. Disabled variants are greys
 /// (`*_g`: fraction of white). A light theme mirrors the dark one with the
 /// signs of the interaction steps inverted.
-///
-/// The recipe steps of the segmented switch join with its widget (srsynth
-/// `segment_*`).
 #[derive(Debug, Clone, Copy)]
 pub struct ColorRecipe {
     /// BASE lightness and chroma, common to every role of the theme.

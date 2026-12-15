@@ -3,7 +3,7 @@
 //
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! The text widgets on the bench of `srui-testkit`: values written, gestures,
+//! The text widgets and the segmented switch on the bench of `srui-testkit`: values written, gestures,
 //! sizes.
 
 use std::cell::Cell;
@@ -12,6 +12,7 @@ use std::sync::Arc;
 use egui::{Modifiers, Pos2, Rect, Ui, vec2};
 use nice_plug::context::gui::GuiContext;
 use nice_plug::prelude::*;
+use srui::egui::segmented::render_switch_segmented;
 use srui::egui::slot_style::{SlotStyle, TextParamStyle};
 use srui::egui::text::{param_choices, render_choice_list, render_text_number};
 use srui::egui::theme::{Theme, ThemeRole};
@@ -224,5 +225,59 @@ fn a_choice_is_written_in_one_gesture() {
     }
     assert_ne!(shape.value(), Shape::Sine);
     assert_eq!(recorder.calls().len(), 3);
+    assert!(recorder.violations().is_empty());
+}
+
+#[test]
+fn segments_fill_the_width_and_write_the_index_of_their_choice() {
+    let recorder = Arc::new(Recorder::default());
+    let gui = GuiContext::new(recorder.clone());
+    let setter = gui.param_setter();
+    let shape = EnumParam::new("Shape", Shape::Saw);
+    let slot = SlotStyle::from_theme(&Theme::dark(), 300.0);
+    let style = slot.widgets(ThemeRole::Main).switch;
+    // Without the second value: the buttons keep the index of their value.
+    let mut choices = param_choices(&shape);
+    choices.remove(1);
+
+    let rects = Cell::new([Rect::NOTHING; 3]);
+    let mut ui_fn = |ui: &mut Ui| {
+        let mut draw = |mode| {
+            let dimension = WidgetDimension::Regular;
+            render_switch_segmented(
+                ui, "Shape", &choices, &shape, &setter, mode, WIDTH, &style, dimension,
+            )
+            .rect
+        };
+        rects.set([
+            draw(RenderableLabelMode::Hidden),
+            draw(RenderableLabelMode::Left),
+            draw(RenderableLabelMode::Nospace),
+        ]);
+    };
+    let mut d = Driver::new();
+    d.frame(Vec::new(), &mut ui_fn);
+    let [hidden, left, nospace] = rects.get();
+    assert!((hidden.width() - WIDTH).abs() < 0.01, "{hidden:?}");
+    // With the label or with its room, the row ends at the same point.
+    assert!(
+        (left.max.x - nospace.max.x).abs() < 0.01,
+        "{left:?} {nospace:?}"
+    );
+
+    let (first, last) = (
+        Pos2::new(hidden.min.x + 5.0, hidden.center().y),
+        Pos2::new(hidden.max.x - 5.0, hidden.center().y),
+    );
+    d.click(last, &mut ui_fn);
+    assert_eq!(shape.value(), Shape::Square);
+    assert_eq!(recorder.calls().len(), 3);
+    d.wait(1.0, &mut ui_fn);
+    // Again on the selected one: nothing to write.
+    d.click(last, &mut ui_fn);
+    assert_eq!(recorder.calls().len(), 3);
+    d.wait(1.0, &mut ui_fn);
+    d.double_click(first, &mut ui_fn);
+    assert_eq!(shape.value(), Shape::Saw);
     assert!(recorder.violations().is_empty());
 }

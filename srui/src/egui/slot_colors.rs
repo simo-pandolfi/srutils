@@ -11,8 +11,7 @@
 //! struct instead of references into the theme keeps the borrow checker
 //! quiet inside egui closures that also capture the editor.
 //!
-//! Present: the colors of the widgets of this crate and of the slot frame.
-//! The segmented switch colors come with its widget; srsynth's profiler and mod matrix colors stay in srsynth.
+//! srsynth's profiler and mod matrix colors stay in srsynth.
 
 use ::egui::Color32;
 
@@ -98,6 +97,18 @@ pub struct SliderColors {
     pub handle_border: Color32,
     pub value_text: Color32,
     pub disabled_line: Color32,
+}
+
+/// Segmented switch.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SegmentColors {
+    pub selected_fill: Color32,
+    pub selected_hover: Color32,
+    pub normal_fill: Color32,
+    pub normal_hover: Color32,
+    pub text_selected: Color32,
+    pub text_normal: Color32,
+    pub border: Color32,
 }
 
 /// Knob, and the LED of its enable parameter.
@@ -215,6 +226,7 @@ pub struct SlotColors {
     pub frame: SlotFrameColors,
     pub single_switch: SingleSwitchColors,
     pub double_switch: DoubleSwitchColors,
+    pub segment: SegmentColors,
 }
 
 impl Default for SlotColors {
@@ -233,6 +245,7 @@ impl SlotColors {
     pub fn from_theme(t: &Theme) -> Self {
         let s = &t.single_switch;
         let d = &t.double_switch;
+        let g = &t.segmented_switch;
         Self {
             text: TextColors {
                 header: t.text.header_color,
@@ -259,6 +272,15 @@ impl SlotColors {
                 circle_hover: d.circle_hover,
                 circle_inner: d.circle_inner,
                 circle_glow: d.circle_glow,
+            },
+            segment: SegmentColors {
+                selected_fill: g.selected_fill,
+                selected_hover: g.selected_hover,
+                normal_fill: g.normal_fill,
+                normal_hover: g.normal_hover,
+                text_selected: g.text_selected,
+                text_normal: g.text_normal,
+                border: g.border,
             },
             categories: std::array::from_fn(|i| {
                 CategoryColors::from_category_theme(t.category(ThemeRole::ALL[i]), t.is_dark())

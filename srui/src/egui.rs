@@ -21,6 +21,7 @@
 //!   an enable parameter.
 //! - [`switch`]: on/off button, LED, two-state pill switch (also for a plain
 //!   `bool`).
+//! - [`segmented`]: the values of a parameter as adjacent buttons.
 //! - [`led`]: a LED.
 //! - [`knob`]: knob for any parameter, with or without an enable parameter.
 //! - [`text`]: value with `−` and `+` buttons, combo box of the values.
@@ -38,6 +39,7 @@ pub mod knob;
 pub mod label;
 pub mod led;
 pub mod param;
+pub mod segmented;
 pub mod slider;
 pub mod slider_vertical;
 pub mod slot_colors;

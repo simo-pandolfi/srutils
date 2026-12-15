@@ -54,6 +54,9 @@ pub enum ParamRenderType {
     /// Two-state pill switch: a parameter with two values (`step_count() ==
     /// Some(1)`), its texts on the two sides.
     DoubleSwitch,
+    /// The values as adjacent buttons: a stepped parameter with a few of them
+    /// (two to six).
+    Segmented,
     /// Horizontal slider, any parameter.
     SliderHorizontal,
     /// Vertical slider, any parameter, with value and label below it.
