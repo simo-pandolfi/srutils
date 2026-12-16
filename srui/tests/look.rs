@@ -1,0 +1,191 @@
+// srui - common UI for nice-plug plugins
+// Copyright (c) 2026 Simone Pandolfi
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! How a drawn view looks, with the screenshots of `egui_kittest` (plan 03,
+//! D43-B).
+//!
+//! - The colors are those of the theme, where they should be: the defects seen
+//!   in DIY 1978 Drums (a black window, no margins) would not pass.
+//! - Every widget is as in the reference pictures, `tests/snapshots`. After a
+//!   change made on purpose look at the `.new.png` beside them, then write them
+//!   again: variable `UPDATE_SNAPSHOTS` set to `true`, and this test.
+
+use std::sync::Arc;
+
+use egui::{Color32, Pos2, Ui, UiBuilder, Vec2, pos2, vec2};
+use egui_kittest::{Harness, SnapshotResults};
+use nice_plug::context::gui::GuiContext;
+use nice_plug::prelude::*;
+use srparams::SrParams;
+use srparams::nice::NiceParamTable;
+use srui::egui::theme::{Theme, ThemeKind, ThemeRole};
+use srui::egui::view::render_view;
+use srui::ui::layout::Layout;
+use srui_testkit::Recorder;
+
+#[derive(Enum, Debug, PartialEq, Clone, Copy)]
+pub enum Shape {
+    Sine,
+    Saw,
+    Square,
+}
+
+#[derive(SrParams)]
+pub struct Voice {
+    pub level: FloatParam,
+    pub on: BoolParam,
+    pub shape: EnumParam<Shape>,
+}
+
+#[derive(SrParams)]
+#[srparams(root)]
+pub struct Root {
+    pub voice: Voice,
+}
+
+/// A slot without sections and one with a section, almost empty.
+const PLAIN: &str = r#"
+    [[slots]]
+    name = "plain"
+    title = "Plain"
+    items = [{ type = "Param", param = "voice.level", render = "SliderVertical" }]
+    [[slots]]
+    name = "framed"
+    title = "Framed"
+    items = [{ type = "SubSection", text = "Section" }, { type = "EmptyLine" }]
+    [[views]]
+    name = "Main"
+    slots = ["plain", "framed"]
+"#;
+
+/// Every way to draw a parameter.
+const WIDGETS: &str = r#"
+    [[slots]]
+    name = "rows"
+    title = "Rows"
+    items = [
+        { type = "Param", param = "voice.level", label = "Text" },
+        { type = "Param", param = "voice.shape", label = "List" },
+        { type = "Param", param = "voice.level", render = "SliderHorizontal", label = "Slider" },
+        { type = "Param", param = "voice.level", render = "SliderHorizontal", enable = "voice.on", label = "Off" },
+        { type = "Param", param = "voice.on", render = "DoubleSwitch", label = "Double" },
+        { type = "Param", param = "voice.on", render = "SingleSwitch", label = "Single" },
+        { type = "Param", param = "voice.shape", render = "Segmented", label = "Shape" },
+        { type = "Separator" },
+        { type = "Header", text = "Header" },
+    ]
+    [[slots]]
+    name = "cells"
+    title = "Cells"
+    items = [
+        { type = "SubSection", text = "Knobs", width_units = 2 },
+        { type = "Param", param = "voice.level", render = "KnobSmall", label = "Small" },
+        { type = "Param", param = "voice.level", render = "KnobSmall", enable = "voice.on", label = "Off" },
+        { type = "BreakFlow" },
+        { type = "Param", param = "voice.level", render = "KnobMedium", label = "Medium" },
+        { type = "Param", param = "voice.level", render = "KnobLarge", label = "Large" },
+        { type = "SubSection", text = "Slider", beside = true },
+        { type = "Param", param = "voice.level", render = "SliderVertical", label = "Level" },
+    ]
+    [[views]]
+    name = "Main"
+    slots = ["rows", "cells"]
+"#;
+
+/// A window of `size` points that draws the view of `toml`.
+fn window(toml: &str, kind: ThemeKind, size: Vec2, scale: f32) -> Harness<'static> {
+    let range = FloatRange::Linear { min: 0.0, max: 1.0 };
+    let voice = Voice {
+        level: FloatParam::new("Level", 0.5, range),
+        on: BoolParam::new("On", false),
+        shape: EnumParam::new("Shape", Shape::Saw),
+    };
+    let table = NiceParamTable::new(Arc::new(Root { voice })).unwrap();
+    let layout = Layout::from_toml(toml).unwrap();
+    let (view, issues) = layout.resolve("Main", &table, false);
+    assert_eq!(issues, []);
+    let gui = GuiContext::new(Arc::new(Recorder::default()));
+    let theme = Theme::from_kind(kind);
+    let draw = move |ui: &mut Ui| {
+        theme.apply(ui.ctx());
+        // The whole window, as in a plugin: the bench gives a panel with a margin.
+        let whole = egui::Rect::from_min_size(Pos2::ZERO, size);
+        ui.scope_builder(UiBuilder::new().max_rect(whole), |ui| {
+            ui.set_clip_rect(whole);
+            render_view(ui, &view, &table, &gui.param_setter(), &theme, |_, _, _| {});
+        });
+    };
+    let mut harness = Harness::builder()
+        .with_size(size)
+        .with_pixels_per_point(scale)
+        .build_ui(draw);
+    // Some widgets find their place on the second frame.
+    harness.run_steps(3);
+    harness
+}
+
+/// Less than 40 levels apart in every channel.
+fn near(a: Color32, b: Color32) -> bool {
+    let channels = a.to_array().into_iter().zip(b.to_array());
+    channels.into_iter().all(|(a, b)| a.abs_diff(b) < 40)
+}
+
+#[test]
+fn every_widget_is_as_in_the_pictures() {
+    let mut results = SnapshotResults::new();
+    for (kind, name) in [
+        (ThemeKind::Dark, "widgets_dark"),
+        (ThemeKind::Light, "widgets_light"),
+    ] {
+        let mut harness = window(WIDGETS, kind, vec2(640.0, 450.0), 1.0);
+        results.add(harness.try_snapshot(name));
+    }
+    results.unwrap();
+}
+
+#[test]
+fn a_view_has_the_colors_of_its_theme() {
+    for kind in [ThemeKind::Dark, ThemeKind::Light] {
+        let theme = Theme::from_kind(kind);
+        for scale in [1.0, 1.5] {
+            let image = window(PLAIN, kind, vec2(600.0, 300.0), scale)
+                .render()
+                .unwrap();
+            let at = |p: Pos2| {
+                let [r, g, b, _] = image
+                    .get_pixel((p.x * scale) as u32, (p.y * scale) as u32)
+                    .0;
+                Color32::from_rgb(r, g, b)
+            };
+
+            // The margins at the sides and between the slots.
+            for x in [1.0, 598.0] {
+                assert_eq!(at(pos2(x, 150.0)), theme.background, "{kind:?} {scale} {x}");
+            }
+            let gap = (285..315).filter(|&x| at(pos2(x as f32, 150.0)) == theme.background);
+            // In the light theme a slot has the color of the window.
+            let most = if theme.slot.background == theme.background {
+                30
+            } else {
+                8
+            };
+            assert!((1..=most).contains(&gap.count()), "{kind:?} {scale}");
+
+            // The empty parts of the slots, the second one with a section.
+            assert_eq!(at(pos2(20.0, 250.0)), theme.slot.background);
+            assert_eq!(at(pos2(400.0, 250.0)), theme.subsection.background);
+
+            // The slider, full below the middle and empty above. Its fill lets a
+            // little of the track through.
+            let colors = &theme.category(ThemeRole::Main).slider;
+            for (rows, color) in [(40..70, colors.track_normal), (95..125, colors.fill_normal)] {
+                for y in rows {
+                    let drawn = at(pos2(149.0, y as f32));
+                    assert!(near(drawn, color), "{kind:?} {scale} {y}: {drawn:?}");
+                }
+            }
+        }
+    }
+}

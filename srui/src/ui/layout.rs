@@ -29,6 +29,9 @@
 //! row_weights = [3, 2]                  # optional, 1 by default
 //! ```
 //!
+//! A sub-section is under the one before it, or at its right with
+//! `beside = true`; `width_units` gives its share of the row, 1 by default.
+//!
 //! A parameter is written with its id (D38-A), the one the host sees.
 //!
 //! There is no global and no search for files (D13-A): the project includes its
@@ -97,6 +100,11 @@ pub enum ItemDef {
     /// Title of the items that follow, until the next one.
     SubSection {
         text: String,
+        /// At the right of the sub-section before it, not below. A terminal may
+        /// put it below all the same.
+        beside: bool,
+        /// Width relative to the sub-sections beside it.
+        width_units: f32,
     },
     /// Text on a line of its own.
     Header {
@@ -144,6 +152,8 @@ struct RawItem {
     label: Option<String>,
     label_mode: Option<RenderableLabelMode>,
     text: Option<String>,
+    beside: Option<bool>,
+    width_units: Option<f32>,
     name: Option<String>,
 }
 
@@ -176,6 +186,8 @@ impl TryFrom<RawItem> for ItemDef {
                 raw.text.is_some(),
                 matches!(kind, SubSection | Header),
             ),
+            ("beside", raw.beside.is_some(), kind == SubSection),
+            ("width_units", raw.width_units.is_some(), kind == SubSection),
             ("name", raw.name.is_some(), kind == Custom),
         ] {
             if present && !fits {
@@ -193,6 +205,8 @@ impl TryFrom<RawItem> for ItemDef {
             }),
             SubSection => Self::SubSection {
                 text: raw.text.ok_or_else(|| missing("text"))?,
+                beside: raw.beside.unwrap_or(false),
+                width_units: raw.width_units.unwrap_or_else(one),
             },
             Header => Self::Header {
                 text: raw.text.ok_or_else(|| missing("text"))?,
@@ -374,6 +388,11 @@ impl Layout {
         unique("views", self.views.iter().map(|v| &v.name))?;
         for slot in &self.slots {
             positive(&slot.name, slot.width_units)?;
+            for item in &slot.items {
+                if let ItemDef::SubSection { width_units, .. } = item {
+                    positive(&slot.name, *width_units)?;
+                }
+            }
             if slot.custom.is_some() && !slot.items.is_empty() {
                 return Err(LayoutError::CustomWithItems(slot.name.clone()));
             }

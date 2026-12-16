@@ -1,0 +1,552 @@
+// srui - common UI for nice-plug plugins
+// Copyright (c) 2026 Simone Pandolfi
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! Widgets of the terminal (srsynth `tui_knob_widget.rs`,
+//! `tui_slider_widget.rs`, `tui_switch_widget.rs`, `tui_text_renderer.rs`).
+//!
+//! Knobs and vertical sliders take a cell, [`render_primary`]; the others a row,
+//! [`render_row`].
+
+use ratatui::buffer::Buffer;
+use ratatui::layout::Rect;
+use ratatui::style::Style;
+use srparams::{ParamReader, ParamRef};
+
+use super::style::TuiStyle;
+use crate::ui::view::ParamView;
+use crate::ui::{ParamRenderType, RenderableLabelMode, short_value};
+
+/// Columns of a label on a row, without the colon.
+pub const LABEL_WIDTH: u16 = 8;
+/// The same beside a knob.
+pub const LABEL_WIDTH_COMPACT: u16 = 5;
+/// Rows of the bar of a vertical slider.
+const BAR_HEIGHT: u16 = 4;
+/// Longest bar of a horizontal slider, without its ends.
+const BAR_WIDTH: u16 = 13;
+/// Room for the value after the bar.
+const VALUE_WIDTH: u16 = 9;
+
+/// Columns and rows of the cell of a knob or of a vertical slider, with label
+/// and value; the cell may be wider. No size for the other ways to draw.
+pub fn primary_size(render: ParamRenderType) -> (u16, u16) {
+    match render {
+        // Wider than the knob, for a value such as "-12.5 dB".
+        ParamRenderType::KnobSmall => (8, 5),
+        ParamRenderType::KnobMedium | ParamRenderType::KnobLarge => (9, 6),
+        ParamRenderType::SliderVertical => (8, BAR_HEIGHT + 2),
+        _ => (0, 0),
+    }
+}
+
+/// Text of at most `width` columns, cut with "…", at the center if `centered`.
+/// Returns the columns taken.
+fn text(buf: &mut Buffer, area: Rect, s: &str, style: Style, centered: bool) -> u16 {
+    let width = area.width as usize;
+    if width == 0 || area.height == 0 {
+        return 0;
+    }
+    let count = s.chars().count();
+    let cut: String = if count > width {
+        s.chars().take(width - 1).chain(['…']).collect()
+    } else {
+        s.to_string()
+    };
+    let taken = count.min(width) as u16;
+    let x = if centered {
+        area.x + (area.width - taken) / 2
+    } else {
+        area.x
+    };
+    buf.set_stringn(x, area.y, cut, width, style);
+    taken
+}
+
+fn row(area: Rect, i: u16) -> Rect {
+    Rect {
+        y: area.y + i,
+        height: u16::from(i < area.height),
+        ..area
+    }
+}
+
+/// `area` without its first `n` columns.
+fn after(area: Rect, n: u16) -> Rect {
+    let n = n.min(area.width);
+    Rect {
+        x: area.x + n,
+        width: area.width - n,
+        ..area
+    }
+}
+
+/// The value of `p`, as short as in the GUI.
+pub(super) fn value_text(params: &impl ParamReader, p: &ParamView) -> String {
+    short_value(params.text(p.param))
+}
+
+/// "■" or "□" for the enable parameter, if there is one.
+fn enable_mark(params: &impl ParamReader, enable: Option<ParamRef>) -> Option<&'static str> {
+    enable.map(|e| {
+        if params.normalized(e) >= 0.5 {
+            "■"
+        } else {
+            "□"
+        }
+    })
+}
+
+/// A knob or a vertical slider in `area`: label above, value below.
+pub fn render_primary(
+    buf: &mut Buffer,
+    area: Rect,
+    p: &ParamView,
+    params: &impl ParamReader,
+    focused: bool,
+    style: &TuiStyle,
+) {
+    let (_, height) = primary_size(p.render);
+    if area.height < height {
+        return;
+    }
+    let label = if focused {
+        style.label_focus
+    } else {
+        style.label
+    };
+    let shown = !matches!(
+        p.label_mode,
+        RenderableLabelMode::Hidden | RenderableLabelMode::Nospace
+    );
+    // Without a label the focus must still be seen.
+    if shown || focused {
+        text(buf, row(area, 0), &p.label, label, true);
+    }
+    let body = Rect {
+        y: area.y + 1,
+        height: height - 2,
+        ..area
+    };
+    let value = params.normalized(p.param).clamp(0.0, 1.0);
+    let mark = enable_mark(params, p.enable);
+    match p.render {
+        ParamRenderType::SliderVertical => {
+            vertical_bar(buf, body, value, style);
+            if let Some(mark) = mark {
+                text(
+                    buf,
+                    after(row(body, 0), area.width / 2 + 2),
+                    mark,
+                    style.value,
+                    false,
+                );
+            }
+        }
+        ParamRenderType::KnobSmall => {
+            knob(buf, body, &KNOB_SMALL, value, mark, style);
+        }
+        _ => knob(buf, body, &KNOB_LARGE, value, mark, style),
+    }
+    text(
+        buf,
+        row(area, height - 1),
+        &value_text(params, p),
+        style.value,
+        true,
+    );
+}
+
+/// Two columns, filled from below by half rows.
+fn vertical_bar(buf: &mut Buffer, area: Rect, value: f32, style: &TuiStyle) {
+    let halves = (value * f32::from(2 * area.height)).round() as u16;
+    let bar = after(area, (area.width.saturating_sub(2)) / 2);
+    for i in 0..area.height {
+        let below = 2 * (area.height - 1 - i);
+        let (symbol, style) = match halves.saturating_sub(below) {
+            0 => ("░░", style.inactive),
+            1 => ("▄▄", style.indicator),
+            _ => ("██", style.indicator),
+        };
+        buf.set_stringn(bar.x, area.y + i, symbol, bar.width as usize, style);
+    }
+}
+
+/// One of the pictures of a knob, with its pointer and its center colored.
+fn knob<const N: usize>(
+    buf: &mut Buffer,
+    area: Rect,
+    pictures: &[[&str; N]; 21],
+    value: f32,
+    mark: Option<&str>,
+    style: &TuiStyle,
+) {
+    let picture = &pictures[(value * 20.0).round() as usize];
+    let width = picture[0].chars().count() as u16;
+    let x = area.x + area.width.saturating_sub(width) / 2;
+    for (i, line) in picture.iter().enumerate() {
+        for (j, symbol) in line.chars().enumerate() {
+            let position = (x + j as u16, area.y + i as u16);
+            let Some(cell) = buf.cell_mut(position) else {
+                continue;
+            };
+            // Top and bottom are lines, the sides bars: a line elsewhere is the
+            // pointer.
+            let side = j == 0 || j + 1 == width as usize;
+            let inside = i > 0 && i + 1 < N;
+            let pointer = match symbol {
+                '/' | '\\' | '╱' | '╲' | '|' => true,
+                '─' => side || inside,
+                _ => false,
+            };
+            match (symbol, mark) {
+                ('·', Some(mark)) => cell.set_symbol(mark).set_style(style.value),
+                ('·', None) => cell.set_char(symbol).set_style(style.value),
+                _ if pointer => cell.set_char(symbol).set_style(style.indicator),
+                _ => cell.set_char(symbol),
+            };
+        }
+    }
+}
+
+/// A parameter on the first row of `area`: label, then text, bar, switch or
+/// segments. `compact`: beside a knob.
+pub fn render_row(
+    buf: &mut Buffer,
+    area: Rect,
+    p: &ParamView,
+    params: &impl ParamReader,
+    focused: bool,
+    compact: bool,
+    style: &TuiStyle,
+) {
+    let area = row(area, 0);
+    let mut rest = area;
+    let shown = !matches!(
+        p.label_mode,
+        RenderableLabelMode::Hidden | RenderableLabelMode::Nospace
+    );
+    if shown || focused {
+        let width = if compact {
+            LABEL_WIDTH_COMPACT
+        } else {
+            LABEL_WIDTH
+        };
+        let label = match enable_mark(params, p.enable) {
+            Some(mark) => format!("{mark} {}", p.label),
+            None => p.label.clone(),
+        };
+        let label_style = if focused {
+            style.label_focus
+        } else {
+            style.label
+        };
+        let column = Rect {
+            width: width.min(area.width),
+            ..area
+        };
+        buf.set_style(column, label_style);
+        text(buf, column, &label, label_style, false);
+        text(buf, after(area, width), ":", style.label, false);
+        rest = after(area, width + 2);
+    }
+
+    let value = params.normalized(p.param).clamp(0.0, 1.0);
+    match p.render {
+        ParamRenderType::SliderHorizontal => {
+            let room = rest.width.saturating_sub(VALUE_WIDTH + 3);
+            if room >= 4 {
+                let n = bar(buf, rest, value, room.min(BAR_WIDTH), style);
+                rest = after(rest, n + 1);
+            }
+            text(buf, rest, &value_text(params, p), style.value, false);
+        }
+        ParamRenderType::SingleSwitch => {
+            let on = value >= 0.5;
+            let (symbol, style) = if on {
+                ("[■]", style.indicator)
+            } else {
+                ("[□]", style.value)
+            };
+            text(buf, rest, symbol, style, false);
+        }
+        ParamRenderType::DoubleSwitch => {
+            let (off, on) = (params.text_of(p.param, 0.0), params.text_of(p.param, 1.0));
+            let is_on = value >= 0.5;
+            let of = |active| if active { style.value } else { style.inactive };
+            let n = text(buf, rest, &off, of(!is_on), false);
+            let rest = after(rest, n + 1);
+            let switch = if is_on { "[  ■]" } else { "[■  ]" };
+            let n = text(buf, rest, switch, style.indicator, false);
+            text(buf, after(rest, n + 1), &on, of(is_on), false);
+        }
+        ParamRenderType::Segmented => segments(buf, rest, p, params, value, style),
+        // `Text`, and what has no row of its own: a knob never gets here.
+        _ => {
+            text(buf, rest, &value_text(params, p), style.value, false);
+        }
+    }
+}
+
+/// `[━━━┃───]`, `width` columns without the ends. Returns the columns taken.
+fn bar(buf: &mut Buffer, area: Rect, value: f32, width: u16, style: &TuiStyle) -> u16 {
+    let cursor = (value * f32::from(width - 1)).round() as u16;
+    let part = |symbol: &str, n: u16| symbol.repeat(n as usize);
+    let mut x = area.x;
+    for (s, style) in [
+        ("[".to_string(), style.inactive),
+        (part("━", cursor), style.indicator),
+        ("┃".to_string(), style.value),
+        (part("─", width - 1 - cursor), style.inactive),
+        ("]".to_string(), style.inactive),
+    ] {
+        x = buf.set_stringn(x, area.y, s, width as usize, style).0;
+    }
+    width + 2
+}
+
+/// The values side by side, the current one highlighted; only that one if they
+/// do not fit.
+fn segments(
+    buf: &mut Buffer,
+    area: Rect,
+    p: &ParamView,
+    params: &impl ParamReader,
+    value: f32,
+    style: &TuiStyle,
+) {
+    let steps = params.step_count(p.param).unwrap_or(0).max(1);
+    let current = (value * steps as f32).round() as usize;
+    let texts: Vec<String> = (0..=steps)
+        .map(|i| params.text_of(p.param, i as f32 / steps as f32))
+        .collect();
+    let all: usize = texts.iter().map(|t| t.chars().count() + 1).sum();
+    if all > area.width as usize + 1 {
+        text(buf, area, &value_text(params, p), style.value, false);
+        return;
+    }
+    let mut rest = area;
+    for (i, s) in texts.iter().enumerate() {
+        let style = if i == current {
+            style.value
+        } else {
+            style.inactive
+        };
+        let n = text(buf, rest, s, style, false);
+        rest = after(rest, n + 1);
+    }
+}
+
+// The pictures of srsynth, from the lowest value to the highest.
+
+#[rustfmt::skip]
+const KNOB_LARGE: [[&str; 4]; 21] = [
+    // Left (0-4)
+    [
+        "╭───────╮",
+        "│   ·   │",
+        "│  ╱    │",
+        "╰───────╯",
+    ],
+    [
+        "╭───────╮",
+        "│   ·   │",
+        "│ /     │",
+        "╰───────╯",
+    ],
+    [
+        "╭───────╮",
+        "│   ·   │",
+        "│/      │",
+        "╰───────╯",
+    ],
+    [
+        "╭───────╮",
+        "│/  ·   │",
+        "│       │",
+        "╰───────╯",
+    ],
+    [
+        "╭───────╮",
+        "│── ·   │",
+        "│       │",
+        "╰───────╯",
+    ],
+    // Center-left (5-9)
+    [
+        "╭───────╮",
+        "│\\  ·   │",
+        "│       │",
+        "╰───────╯",
+    ],
+    [
+        "╭───────╮",
+        "│\\      │",
+        "│   ·   │",
+        "╰───────╯",
+    ],
+    [
+        "╭───────╮",
+        "│ \\     │",
+        "│   ·   │",
+        "╰───────╯",
+    ],
+    [
+        "╭───────╮",
+        "│  \\    │",
+        "│   ·   │",
+        "╰───────╯",
+    ],
+    [
+        "╭───────╮",
+        "│   \\   │",
+        "│   ·   │",
+        "╰───────╯",
+    ],
+    // Center (10)
+    [
+        "╭───────╮",
+        "│   |   │",
+        "│   ·   │",
+        "╰───────╯",
+    ],
+    // Center-right (11-15)
+    [
+        "╭───────╮",
+        "│   /   │",
+        "│   ·   │",
+        "╰───────╯",
+    ],
+    [
+        "╭───────╮",
+        "│    /  │",
+        "│   ·   │",
+        "╰───────╯",
+    ],
+    [
+        "╭───────╮",
+        "│     / │",
+        "│   ·   │",
+        "╰───────╯",
+    ],
+    [
+        "╭───────╮",
+        "│      /│",
+        "│   ·   │",
+        "╰───────╯",
+    ],
+    [
+        "╭───────╮",
+        "│       │",
+        "│   ·  /│",
+        "╰───────╯",
+    ],
+    // Right (16-20)
+    [
+        "╭───────╮",
+        "│   · ──│",
+        "│       │",
+        "╰───────╯",
+    ],
+    [
+        "╭───────╮",
+        "│   ·  \\│",
+        "│       │",
+        "╰───────╯",
+    ],
+    [
+        "╭───────╮",
+        "│   ·   │",
+        "│      \\│",
+        "╰───────╯",
+    ],
+    [
+        "╭───────╮",
+        "│   ·   │",
+        "│     \\ │",
+        "╰───────╯",
+    ],
+    [
+        "╭───────╮",
+        "│   ·   │",
+        "│    ╲  │",
+        "╰───────╯",
+    ],
+];
+
+#[rustfmt::skip]
+const KNOB_SMALL: [[&str; 3]; 21] = [
+        // Left (0-4)
+        ["╭────╮",
+         "│  · │",
+         "╰─╱──╯"],
+        ["╭────╮",
+         "│  · │",
+         "╰/───╯"],
+        ["╭────╮",
+         "│  · │",
+         "/────╯"],
+        ["╭────╮",
+         "/  · │",
+         "╰────╯"],
+        ["╭────╮",
+         "─  · │",
+         "╰────╯"],
+
+        // Center-left (5-9)
+        ["╭────╮",
+         "\\  · │",
+         "╰────╯"],
+        ["\\────╮",
+         "│  · │",
+         "╰────╯"],
+        ["╭\\───╮",
+         "│  · │",
+         "╰────╯"],
+        ["╭─\\──╮",
+         "│  · │",
+         "╰────╯"],
+        ["╭──\\─╮",
+         "│  · │",
+         "╰────╯"],
+
+        // Center (10)
+        ["╭──|─╮",
+         "│  · │",
+         "╰────╯"],
+
+        // Center-right (11-15)
+        ["╭──/─╮",
+         "│  · │",
+         "╰────╯"],
+        ["╭───/╮",
+         "│  · │",
+         "╰────╯"],
+        ["╭───/╮",
+         "│  · │",
+         "╰────╯"],
+        ["╭────/",
+         "│  · │",
+         "╰────╯"],
+        ["╭────╮",
+         "│  · /",
+         "╰────╯"],
+
+        // Right (16-20)
+        ["╭────╮",
+         "│  · ─",
+         "╰────╯"],
+        ["╭────╮",
+         "│  · \\",
+         "╰────╯"],
+        ["╭────╮",
+         "│  · │",
+         "╰────\\"],
+        ["╭────╮",
+         "│  · │",
+         "╰───\\╯"],
+        ["╭────╮",
+         "│  · │",
+         "╰───╲╯"],
+];

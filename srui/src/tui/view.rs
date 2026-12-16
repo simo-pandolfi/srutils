@@ -1,0 +1,401 @@
+// srui - common UI for nice-plug plugins
+// Copyright (c) 2026 Simone Pandolfi
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! A [`View`] drawn in a terminal (srsynth `tui_slot_renderer.rs`,
+//! `tui_item_layout.rs`).
+//!
+//! A slot is laid out first, on as many rows as it needs, then the part that
+//! fits is drawn: the one with the parameter in focus.
+
+use ratatui::buffer::Buffer;
+use ratatui::layout::Rect;
+use ratatui::symbols::merge::MergeStrategy;
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, Widget};
+use srparams::ParamReader;
+
+use super::style::TuiStyle;
+use super::widget::{primary_size, render_primary, render_row, value_text};
+use crate::ui::ParamRenderType;
+use crate::ui::flow::{Cluster, FlowMetrics, Section, pack, sections};
+use crate::ui::focus::Focus;
+use crate::ui::view::{Item, ParamView, Slot, SlotContent, View};
+
+/// Between two knobs, and between the knobs and what stands beside them.
+const SPACING: u16 = 1;
+/// Least room for the rows beside the knobs.
+const SIDE_MIN_WIDTH: u16 = 14;
+/// Widest cell of a knob when a row has room to spare.
+const CELL_MAX_WIDTH: u16 = 12;
+/// Narrowest slot that `enable_wrap` splits in two columns.
+const WRAP_MIN_WIDTH: u16 = 32;
+
+/// The custom slots and items of a project, by the name written in the layout.
+/// `()` draws none.
+pub trait CustomItems {
+    /// Rows of item `name` in `width` columns.
+    fn height(&self, name: &str, width: u16) -> u16;
+    /// Draws item `name`, or a custom slot inside its border.
+    fn draw(&mut self, name: &str, area: Rect, buf: &mut Buffer);
+}
+
+impl CustomItems for () {
+    fn height(&self, _name: &str, _width: u16) -> u16 {
+        0
+    }
+
+    fn draw(&mut self, _name: &str, _area: Rect, _buf: &mut Buffer) {}
+}
+
+/// Draws `view` in `area`, with the parameter of `focus` highlighted.
+pub fn render_view(
+    buf: &mut Buffer,
+    area: Rect,
+    view: &View,
+    params: &impl ParamReader,
+    focus: &Focus,
+    style: &TuiStyle,
+    custom: &mut impl CustomItems,
+) {
+    let area = area.intersection(buf.area);
+    let current = focus.current();
+    let mut slots: Vec<(usize, &Slot, Rect)> = slot_rects(view, area)
+        .into_iter()
+        .zip(view.slots())
+        .enumerate()
+        .map(|(i, (rect, slot))| (i, slot, rect))
+        .collect();
+    // Neighbors share a border: that of the slot in focus is drawn last.
+    slots.sort_by_key(|(i, ..)| current.is_some_and(|c| c.slot == *i));
+    for (i, slot, rect) in slots {
+        let focused = current
+            .filter(|c| c.slot == i)
+            .map(|c| &slot.items()[c.item]);
+        let focused = focused.and_then(|item| match item {
+            Item::Param(p) => Some(p),
+            _ => None,
+        });
+        render_slot(buf, rect, slot, params, focused, style, custom);
+    }
+}
+
+/// The rect of each slot, in reading order, borders included: neighbors share
+/// the column or the row between them. As in the GUI, the rows are on the same
+/// grid, set by the one with the most `width_units`.
+pub fn slot_rects(view: &View, area: Rect) -> Vec<Rect> {
+    let sum = |slots: &[Slot]| slots.iter().map(|s| s.width_units).sum::<f32>();
+    let units = view.rows.iter().map(|r| sum(&r.slots)).fold(0.0, f32::max);
+    let weights: f32 = view.rows.iter().map(|r| r.weight).sum();
+    if units <= 0.0 || area.is_empty() {
+        return vec![Rect::ZERO; view.slots().count()];
+    }
+    let edge = |start: u16, size: u16, part: f32| {
+        start
+            + (f32::from(size - 1) * part)
+                .round()
+                .min(f32::from(size - 1)) as u16
+    };
+    let mut rects = Vec::new();
+    let mut above = 0.0;
+    for row in &view.rows {
+        let top = edge(area.y, area.height, above / weights);
+        above += row.weight;
+        let bottom = edge(area.y, area.height, above / weights);
+        let mut before = 0.0;
+        for slot in &row.slots {
+            let left = edge(area.x, area.width, before / units);
+            before += slot.width_units;
+            let right = edge(area.x, area.width, before / units);
+            rects.push(Rect::new(left, top, right - left + 1, bottom - top + 1));
+        }
+    }
+    rects
+}
+
+fn render_slot(
+    buf: &mut Buffer,
+    area: Rect,
+    slot: &Slot,
+    params: &impl ParamReader,
+    focused: Option<&ParamView>,
+    style: &TuiStyle,
+    custom: &mut impl CustomItems,
+) {
+    let border = if focused.is_some() {
+        style.border_focus
+    } else {
+        style.border
+    };
+    let mut title = vec![Span::styled(slot.title.clone(), border)];
+    if let Some(p) = focused {
+        title.push(Span::styled(format!(" [ {}: ", p.label), border));
+        title.push(Span::styled(value_text(params, p), style.value));
+        title.push(Span::styled(" ]", border));
+    }
+    let block = Block::bordered()
+        .border_style(border)
+        .merge_borders(MergeStrategy::Exact)
+        .title(Line::from(title));
+    let inner = block.inner(area);
+    block.render(area, buf);
+    if inner.is_empty() {
+        return;
+    }
+    let items = match &slot.content {
+        SlotContent::Custom(name) => return custom.draw(name, inner, buf),
+        SlotContent::Items(items) => items,
+    };
+
+    let mut columns = 1;
+    let mut width = inner.width;
+    let mut plan = Plan::new(items, width, custom);
+    if slot.enable_wrap && plan.height > inner.height && area.width >= WRAP_MIN_WIDTH {
+        columns = 2;
+        // A column between the two.
+        width = (inner.width - 1) / 2;
+        plan = Plan::new(items, width, custom);
+    }
+
+    let page = Rect::new(0, 0, width, plan.height);
+    let mut content = Buffer::empty(page);
+    for (rect, piece) in &plan.pieces {
+        piece.draw(&mut content, *rect, params, focused, style, custom);
+    }
+
+    // The rows shown have the parameter in focus at their middle, if they do not
+    // show everything.
+    let shown = inner.height * columns;
+    let middle = focused
+        .and_then(|p| plan.rect_of(p))
+        .map_or(0, |r| r.y + r.height / 2);
+    let first = middle
+        .saturating_sub(shown / 2)
+        .min(plan.height.saturating_sub(shown));
+    for y in 0..shown.min(plan.height) {
+        let column = y / inner.height;
+        let left = inner.x + column * (width + 1);
+        for x in 0..width {
+            buf[(left + x, inner.y + y % inner.height)] = content[(x, first + y)].clone();
+        }
+    }
+    if columns == 2 {
+        for y in inner.rows() {
+            buf.set_stringn(inner.x + width, y.y, "│", 1, style.separator);
+        }
+    }
+}
+
+/// The measures of the terminal, in columns.
+struct Columns;
+
+impl FlowMetrics for Columns {
+    fn primary_width(&self, render: ParamRenderType) -> f32 {
+        f32::from(primary_size(render).0)
+    }
+
+    fn side_min_width(&self, render: ParamRenderType) -> Option<f32> {
+        (render != ParamRenderType::KnobLarge).then_some(f32::from(SIDE_MIN_WIDTH))
+    }
+
+    fn spacing(&self) -> f32 {
+        f32::from(SPACING)
+    }
+}
+
+/// Something to draw, at its place.
+enum Piece<'a> {
+    Title(&'a str),
+    Header(&'a str),
+    Separator,
+    Primary(&'a ParamView),
+    Row(&'a ParamView, Side),
+    Custom(&'a str),
+}
+
+/// A row of its own, or one beside the knobs.
+#[derive(Clone, Copy, PartialEq)]
+enum Side {
+    Alone,
+    Beside,
+}
+
+/// Where the items of a slot go, on as many rows as they need.
+struct Plan<'a> {
+    pieces: Vec<(Rect, Piece<'a>)>,
+    height: u16,
+}
+
+impl<'a> Plan<'a> {
+    fn new(items: &'a [Item], width: u16, custom: &impl CustomItems) -> Self {
+        let mut plan = Plan {
+            pieces: Vec::new(),
+            height: 0,
+        };
+        let sections = sections(items);
+        for row in sections.chunk_by(|_, next| next.beside) {
+            plan.row_of_sections(row, width, custom);
+        }
+        plan
+    }
+
+    /// The rect of a parameter, known by its place in the view.
+    fn rect_of(&self, p: &ParamView) -> Option<Rect> {
+        self.pieces.iter().find_map(|(rect, piece)| match piece {
+            Piece::Primary(q) | Piece::Row(q, _) => std::ptr::eq(*q, p).then_some(*rect),
+            _ => None,
+        })
+    }
+
+    fn row_of_sections(&mut self, row: &[Section<'a>], width: u16, custom: &impl CustomItems) {
+        let top = self.height;
+        let mut bottom = top;
+        let gaps = (row.len() - 1) as u16;
+        let units: f32 = row.iter().map(|s| s.width_units).sum();
+        let mut before = 0.0;
+        for (i, section) in row.iter().enumerate() {
+            let edge =
+                |part: f32| (f32::from(width.saturating_sub(gaps)) * part / units).round() as u16;
+            let left = edge(before) + i as u16;
+            before += section.width_units;
+            let right = edge(before) + i as u16;
+            self.height = top;
+            if let Some(title) = section.title {
+                let rect = Rect::new(left, top, right - left, 1);
+                self.pieces.push((rect, Piece::Title(title)));
+                self.height += 1;
+            }
+            // A column at the left, for what is not a decoration.
+            let area = Rect::new(left, 0, right - left, 0);
+            self.items(section.items, area, custom);
+            bottom = bottom.max(self.height);
+        }
+        self.height = bottom;
+    }
+
+    /// Adds `piece` at the bottom.
+    fn push(&mut self, area: Rect, height: u16, piece: Piece<'a>) {
+        let rect = Rect::new(area.x, self.height, area.width, height);
+        self.pieces.push((rect, piece));
+        self.height += height;
+    }
+
+    fn items(&mut self, items: &'a [Item], full: Rect, custom: &impl CustomItems) {
+        let area = Rect {
+            x: full.x + 1,
+            width: full.width.saturating_sub(1),
+            ..full
+        };
+        for cluster in pack(items, f32::from(area.width), &Columns) {
+            match cluster {
+                Cluster::Single(i) => match &items[i] {
+                    Item::Param(p) => self.push(area, 1, Piece::Row(p, Side::Alone)),
+                    Item::Header(text) => self.push(full, 1, Piece::Header(text)),
+                    Item::Separator => self.push(full, 1, Piece::Separator),
+                    Item::EmptyLine => self.height += 1,
+                    Item::Custom(name) => {
+                        let height = custom.height(name, area.width);
+                        self.push(area, height, Piece::Custom(name));
+                    }
+                    Item::BreakFlow | Item::SubSection(_) => {}
+                },
+                Cluster::Row { primaries, side } => {
+                    let primaries = params(&items[primaries]);
+                    let side = params(&items[side]);
+                    self.primaries(&primaries, &side, area);
+                }
+            }
+        }
+    }
+
+    fn primaries(&mut self, primaries: &[&'a ParamView], side: &[&'a ParamView], area: Rect) {
+        let n = primaries.len() as u16;
+        let (least, height) = primary_size(primaries[0].render);
+        let spaces = SPACING * (n - 1);
+        let cell = if side.is_empty() {
+            let share = area.width.saturating_sub(spaces) / n;
+            share.clamp(least.min(share.max(1)), CELL_MAX_WIDTH.max(least))
+        } else {
+            least
+        };
+        let run = n * cell + spaces;
+        let left = if side.is_empty() && n > 1 {
+            area.width.saturating_sub(run) / 2
+        } else {
+            0
+        };
+        let top = self.height;
+        for (i, p) in primaries.iter().enumerate() {
+            let x = area.x + left + i as u16 * (cell + SPACING);
+            let rect = Rect::new(x, top, cell, height);
+            self.pieces.push((rect, Piece::Primary(p)));
+        }
+        self.height += height;
+
+        // Beside the knobs as long as they last, then below.
+        let x = area.x + run + SPACING;
+        let beside = Rect::new(x, 0, (area.x + area.width).saturating_sub(x), 1);
+        for (i, p) in side.iter().enumerate() {
+            if (i as u16) < height {
+                let rect = Rect {
+                    y: top + i as u16,
+                    ..beside
+                };
+                self.pieces.push((rect, Piece::Row(p, Side::Beside)));
+            } else {
+                self.push(area, 1, Piece::Row(p, Side::Alone));
+            }
+        }
+    }
+}
+
+/// The parameters among `items`; [`pack`] puts nothing else on a row.
+fn params(items: &[Item]) -> Vec<&ParamView> {
+    let params = items.iter().filter_map(|i| match i {
+        Item::Param(p) => Some(p),
+        _ => None,
+    });
+    params.collect()
+}
+
+impl Piece<'_> {
+    fn draw(
+        &self,
+        buf: &mut Buffer,
+        area: Rect,
+        params: &impl ParamReader,
+        focused: Option<&ParamView>,
+        style: &TuiStyle,
+        custom: &mut impl CustomItems,
+    ) {
+        let is_focused = |p: &ParamView| focused.is_some_and(|f| std::ptr::eq(f, p));
+        let width = area.width as usize;
+        let line = |s: String, buf: &mut Buffer, style| {
+            buf.set_stringn(area.x, area.y, s, width, style);
+        };
+        match self {
+            Piece::Title(title) => {
+                line(
+                    format!("{:─<width$}", format!("── {title} ")),
+                    buf,
+                    style.subsection,
+                );
+            }
+            Piece::Header(text) => {
+                line(
+                    format!("{:─^width$}", format!(" {text} ")),
+                    buf,
+                    style.header,
+                );
+            }
+            Piece::Separator => line("─".repeat(width), buf, style.separator),
+            Piece::Primary(p) => render_primary(buf, area, p, params, is_focused(p), style),
+            Piece::Row(p, side) => {
+                let compact = *side == Side::Beside;
+                render_row(buf, area, p, params, is_focused(p), compact, style);
+            }
+            Piece::Custom(name) => custom.draw(name, area, buf),
+        }
+    }
+}

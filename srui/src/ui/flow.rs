@@ -13,36 +13,51 @@
 use std::ops::Range;
 
 use super::ParamRenderType;
-use super::view::Item;
+use super::view::{Item, SubSection};
 
 /// Consecutive items under a title.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Section<'a> {
     /// `None` for the items before the first `SubSection`.
     pub title: Option<&'a str>,
+    /// At the right of the section before it.
+    pub beside: bool,
+    /// Width relative to the sections beside it.
+    pub width_units: f32,
     /// Not empty.
     pub items: &'a [Item],
 }
 
 /// The sections of a slot. One without items is left out, with its title.
-pub fn sections(items: &[Item]) -> Vec<Section<'_>> {
-    let mut out = Vec::new();
-    let mut title = None;
+///
+/// `beside` is kept only next to a section with a title: the others have no
+/// frame to stand beside.
+pub fn sections<'a>(items: &'a [Item]) -> Vec<Section<'a>> {
+    let mut out: Vec<Section> = Vec::new();
+    let mut open: Option<&SubSection> = None;
     let mut start = 0;
-    let mut close = |title, range: Range<usize>| {
-        if !range.is_empty() {
-            let items = &items[range];
-            out.push(Section { title, items });
+    // The section just before was left out, or has no title.
+    let mut alone = true;
+    let mut close = |open: Option<&'a SubSection>, range: Range<usize>| {
+        let empty = range.is_empty();
+        if !empty {
+            out.push(Section {
+                title: open.map(|s| s.title.as_str()),
+                beside: open.is_some_and(|s| s.beside) && !alone,
+                width_units: open.map_or(1.0, |s| s.width_units),
+                items: &items[range],
+            });
         }
+        alone = empty || open.is_none();
     };
     for (i, item) in items.iter().enumerate() {
-        if let Item::SubSection(text) = item {
-            close(title, start..i);
-            title = Some(text.as_str());
+        if let Item::SubSection(section) = item {
+            close(open, start..i);
+            open = Some(section);
             start = i + 1;
         }
     }
-    close(title, start..items.len());
+    close(open, start..items.len());
     out
 }
 

@@ -58,13 +58,23 @@ pub enum SlotContent {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Item {
     Param(ParamView),
-    SubSection(String),
+    SubSection(SubSection),
     Header(String),
     Separator,
     EmptyLine,
     BreakFlow,
     /// Drawn by the project, which knows it by this name.
     Custom(String),
+}
+
+/// Where a section of a slot starts.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SubSection {
+    pub title: String,
+    /// At the right of the section before it, not below.
+    pub beside: bool,
+    /// Width relative to the sections beside it.
+    pub width_units: f32,
 }
 
 /// A parameter of a view.
@@ -295,7 +305,15 @@ fn resolve_slot(
                 ItemDef::Param(p) => {
                     resolve_param(&def.name, p, params, show_hidden, issues).map(Item::Param)
                 }
-                ItemDef::SubSection { text } => Some(Item::SubSection(text.clone())),
+                ItemDef::SubSection {
+                    text,
+                    beside,
+                    width_units,
+                } => Some(Item::SubSection(SubSection {
+                    title: text.clone(),
+                    beside: *beside,
+                    width_units: *width_units,
+                })),
                 ItemDef::Header { text } => Some(Item::Header(text.clone())),
                 ItemDef::Separator => Some(Item::Separator),
                 ItemDef::EmptyLine => Some(Item::EmptyLine),

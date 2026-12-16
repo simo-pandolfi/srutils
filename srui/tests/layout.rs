@@ -15,7 +15,7 @@ use srui::ui::ParamRenderType;
 use srui::ui::flow::{Cluster, FlowMetrics, pack, sections};
 use srui::ui::focus::Focus;
 use srui::ui::layout::Layout;
-use srui::ui::view::{Item, LayoutIssue, SlotContent};
+use srui::ui::view::{Item, LayoutIssue, SlotContent, SubSection};
 
 #[derive(SrParams)]
 pub struct Seq {
@@ -240,7 +240,7 @@ fn items_flow_into_rows() {
 
 #[test]
 fn sections_start_at_their_title() {
-    let sub = |t: &str| Item::SubSection(t.to_string());
+    let sub = |t: &str| section(t, false);
     let (line, empty) = (Item::Separator, Item::EmptyLine);
     let list = [
         line.clone(),
@@ -312,4 +312,41 @@ fn the_focus_goes_round_the_parameters() {
     one.next_item();
     one.next_slot();
     assert_eq!(at(&one), (0, 1));
+}
+
+fn section(title: &str, beside: bool) -> Item {
+    Item::SubSection(SubSection {
+        title: title.to_string(),
+        beside,
+        width_units: 2.0,
+    })
+}
+
+/// A section stands beside another only if that one is there, with its frame.
+#[test]
+fn sections_side_by_side() {
+    let line = || Item::Separator;
+    let list = [
+        line(),
+        section("After no title", true),
+        line(),
+        section("Beside", true),
+        line(),
+        section("Below", false),
+        line(),
+        section("Empty", false),
+        section("After an empty one", true),
+        line(),
+    ];
+    let got: Vec<_> = sections(&list).iter().map(|s| s.beside).collect();
+    assert_eq!(got, [false, false, true, false, false]);
+    assert_eq!(sections(&list)[2].width_units, 2.0);
+
+    let toml = |fields: &str| {
+        let item = format!(r#"items = [{{ type = "SubSection", text = "A", {fields} }}]"#);
+        Layout::from_toml(&format!("[[slots]]\nname = \"s\"\ntitle = \"S\"\n{item}"))
+    };
+    assert!(toml("beside = true, width_units = 2.5").is_ok());
+    assert!(toml("width_units = 0").is_err());
+    assert!(toml("label = \"B\"").is_err());
 }

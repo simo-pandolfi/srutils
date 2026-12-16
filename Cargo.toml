@@ -5,7 +5,7 @@
 
 [workspace]
 resolver = "3"
-members = ["srparams", "srparams-derive", "srui", "srui-testkit"]
+members = ["srmidi", "srparams", "srparams-derive", "srui", "srui-testkit"]
 
 [workspace.package]
 version = "0.1.0"
@@ -27,9 +27,15 @@ egui = { version = "=0.37.0", features = ["default_fonts"] }
 # does not compile with palette_derive 0.7.7, which Cargo picks for it (02/D28).
 # The default features (named colors from strings, approx) are not needed.
 palette = { version = "=0.7.7", default-features = false, features = ["std"] }
-# The layout files of srui (D5-A).
+# The layout files of srui (D5-A), the controller map of srmidi.
 serde = { version = "1", features = ["derive"] }
 toml = "1"
+# The MIDI ports of srmidi: the version of nice-plug's standalone wrapper.
+midir = "0.11"
+# The terminal views of srui; the project chooses the backend.
+ratatui = { version = "0.30", default-features = false }
+# The screenshots of the tests (03/D43-B); it goes with the version of egui.
+egui_kittest = { version = "0.37", features = ["snapshot", "wgpu"] }
 # The derive of srparams.
 proc-macro2 = "1"
 quote = "1"

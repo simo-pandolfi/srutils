@@ -4,7 +4,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Segmented switch: the values of a stepped parameter as adjacent buttons,
-//! `[label] [a][b][c]`, for two to six values.
+//! `[label] [a][b][c]`, for two to six values; [`render_segment_grid`] puts
+//! them on several rows, for more values or longer texts.
 //!
 //! Adapted from srsynth `gui/switch_widget.rs`
 //! (`render_switch_segmented_filtered`, `draw_segment_button`). Differences:
@@ -14,15 +15,19 @@
 //! - the corners show what is behind the switch (srsynth fills them with the
 //!   color of the window, which differs from that of a sub-section).
 
+use std::sync::Arc;
+
+use ::egui::text::{LayoutJob, TextWrapping};
 use ::egui::{
-    Align, Align2, CornerRadius, FontId, Painter, Rect, Response, Sense, Stroke, StrokeKind, Ui,
-    Vec2,
+    Align, Align2, Color32, CornerRadius, FontId, Galley, Painter, Rect, Response, Sense, Stroke,
+    StrokeKind, Ui, Vec2,
 };
 use nice_plug::params::Param;
 use nice_plug::prelude::ParamSetter;
 
 use super::gesture;
 use super::label::{render_label_margin, render_label_with_margin};
+use super::slot_metrics::SingleSwitchMetrics;
 use super::slot_style::SwitchStyle;
 use super::text::{choice_normalized, current_choice};
 use crate::ui::{RenderableLabelMode, WidgetDimension};
@@ -119,6 +124,80 @@ pub fn render_switch_segmented<P: Param>(
     row
 }
 
+/// Around the text of a button of [`render_segment_grid`], left and right.
+const GRID_TEXT_PADDING: f32 = 4.0;
+
+/// The values of a stepped parameter as buttons on as many rows as they need
+/// (not in srsynth).
+///
+/// - `choices`: as in [`render_switch_segmented`]; a project leaves out the
+///   values that mean nothing.
+/// - `width`: width of a full row. Every button has the same width, and a row
+///   has as many as the widest text allows. A text wider than `width` is cut
+///   and ends with "…"; the pointer shows it whole.
+/// - Click: that value. No double-click: on a list of many values two quick
+///   clicks would jump to the default.
+///
+/// A value that is not in `choices` leaves every button off.
+///
+/// Returns the response of the grid, marked changed when a value was written.
+pub fn render_segment_grid<P: Param>(
+    ui: &mut Ui,
+    choices: &[(usize, String)],
+    param: &P,
+    setter: &ParamSetter,
+    width: f32,
+    style: &SwitchStyle,
+) -> Response {
+    let before = param.unmodulated_normalized_value();
+    let m = &style.single_metrics;
+    let gap = m.item_spacing;
+    let texts: Vec<_> = choices
+        .iter()
+        .map(|(_, text)| segment_text(ui, text, width - 2.0 * GRID_TEXT_PADDING, m))
+        .collect();
+    let widest = texts.iter().map(|t| t.size().x).fold(0.0, f32::max);
+    let columns = ((width + gap) / (widest + 2.0 * GRID_TEXT_PADDING + gap)).floor();
+    let columns = (columns as usize).clamp(1, choices.len().max(1));
+    let rows = choices.len().div_ceil(columns);
+    let button = Vec2::new(
+        (width - gap * (columns - 1) as f32) / columns as f32,
+        m.height,
+    );
+    let height = rows as f32 * (button.y + gap) - if rows > 0 { gap } else { 0.0 };
+    let (area, mut grid) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
+
+    let steps = param.step_count().unwrap_or(0);
+    // As in the row: the value of this frame, for every button alike.
+    let current = current_choice(param);
+    for (i, ((index, full), text)) in choices.iter().zip(texts).enumerate() {
+        let cell = Vec2::new((i % columns) as f32, (i / columns) as f32);
+        let rect = Rect::from_min_size(area.min + cell * (button + Vec2::splat(gap)), button);
+        let response = ui.interact(rect, grid.id.with(index), Sense::click());
+        if response.clicked() {
+            gesture::set_once(param, setter, choice_normalized(*index, steps));
+        }
+        let selected = *index == current;
+        let painter = ui.painter_at(rect);
+        let color = draw_button(&painter, rect, selected, response.hovered(), style);
+        painter.galley(rect.center() - text.size() / 2.0, text, color);
+        response.on_hover_text_at_pointer(format!("{}: {full}", param.name()));
+    }
+    if param.unmodulated_normalized_value() != before {
+        grid.mark_changed();
+        ui.ctx().request_repaint();
+    }
+    grid
+}
+
+/// `text` on one line of at most `width` points, its color still to be given.
+fn segment_text(ui: &Ui, text: &str, width: f32, m: &SingleSwitchMetrics) -> Arc<Galley> {
+    let font = FontId::proportional(m.segment_font_size);
+    let mut job = LayoutJob::simple_singleline(text.to_string(), font, Color32::PLACEHOLDER);
+    job.wrap = TextWrapping::truncate_at_width(width.max(0.0));
+    ui.painter().layout_job(job)
+}
+
 fn draw_segment(
     painter: &Painter,
     rect: Rect,
@@ -127,6 +206,24 @@ fn draw_segment(
     hovered: bool,
     style: &SwitchStyle,
 ) {
+    let color = draw_button(painter, rect, selected, hovered, style);
+    painter.text(
+        rect.center(),
+        Align2::CENTER_CENTER,
+        text,
+        FontId::proportional(style.single_metrics.segment_font_size),
+        color,
+    );
+}
+
+/// A button without its text; returns the color of the text.
+fn draw_button(
+    painter: &Painter,
+    rect: Rect,
+    selected: bool,
+    hovered: bool,
+    style: &SwitchStyle,
+) -> Color32 {
     let c = &style.segment_colors;
     let m = &style.single_metrics;
     let rounding = CornerRadius::same(m.corner_radius as u8);
@@ -143,15 +240,9 @@ fn draw_segment(
         Stroke::new(m.border_width, c.border),
         StrokeKind::Inside,
     );
-    painter.text(
-        rect.center(),
-        Align2::CENTER_CENTER,
-        text,
-        FontId::proportional(m.segment_font_size),
-        if selected {
-            c.text_selected
-        } else {
-            c.text_normal
-        },
-    );
+    if selected {
+        c.text_selected
+    } else {
+        c.text_normal
+    }
 }

@@ -4,20 +4,22 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The part of the UI that does not depend on a toolkit (02/D27-A): shared by
-//! the egui rendering ([`crate::egui`]) and, later, by the terminal one.
+//! the egui rendering ([`crate::egui`]) and by the terminal one (`crate::tui`,
+//! feature `tui`).
 //!
 //! - How a parameter is drawn: [`ParamRenderType`], [`RenderableLabelMode`],
 //!   [`WidgetDimension`].
 //! - [`layout`]: slots and views, read from a TOML file (03/D4-B, D5-A).
 //! - [`view`]: a view of the layout tied to the parameters, ready to be drawn.
 //! - [`flow`]: how the items of a slot go into sections and rows.
-//! - [`focus`]: the parameter the keyboard acts on.
+//! - [`focus`]: the parameter the keyboard acts on; [`edit`]: what it does.
 //! - [`ParamItem`]: an item written in the code instead of a file.
 //!
 //! Each toolkit gives its own measures, places the slots and draws; what is not
 //! a list of parameters (srsynth's modulation matrix) is a custom slot of the
 //! project.
 
+pub mod edit;
 pub mod flow;
 pub mod focus;
 pub mod layout;
@@ -94,5 +96,25 @@ pub struct ParamItem {
 impl ParamItem {
     pub const fn new(key: StaticKey, render: ParamRenderType) -> Self {
         Self { key, render }
+    }
+}
+
+/// The text of a value, with a leading number of more than 3 decimals rounded
+/// to 3 and its trailing zeros removed (a plain `FloatParam` of nice-plug prints
+/// a raw `f32` such as `0.38000003`).
+pub fn short_value(text: String) -> String {
+    let (number, unit) = match text.split_once(' ') {
+        Some((number, unit)) => (number, Some(unit)),
+        None => (text.as_str(), None),
+    };
+    let decimals = number.split_once('.').map_or(0, |(_, d)| d.len());
+    let Some(value) = number.parse::<f32>().ok().filter(|_| decimals > 3) else {
+        return text;
+    };
+    let rounded = format!("{value:.3}");
+    let short = rounded.trim_end_matches('0').trim_end_matches('.');
+    match unit {
+        Some(unit) => format!("{short} {unit}"),
+        None => short.to_string(),
     }
 }

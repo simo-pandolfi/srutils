@@ -10,8 +10,13 @@ repository.workspace = true
 # The widgets and the theme are adapted from srsynth's GUI, MIT OR Apache-2.0.
 license = "MIT OR Apache-2.0"
 
+[features]
+# Views in a terminal (srui::tui, 03/D8).
+tui = ["dep:ratatui"]
+
 [dependencies]
 egui.workspace = true
+ratatui = { workspace = true, optional = true }
 # Param and ParamSetter (the widgets write through the host's GuiContext).
 nice-plug = { workspace = true, features = ["editor"] }
 # Oklch color recipes, as in srsynth (02/D24.1-B).
@@ -22,7 +27,13 @@ srparams = { path = "../srparams", default-features = false, features = ["nice-p
 serde.workspace = true
 toml.workspace = true
 
+[[test]]
+name = "tui"
+required-features = ["tui"]
+
 [dev-dependencies]
+# tests/look.rs: screenshots, drawn without a window (03/D43-B).
+egui_kittest.workspace = true
 # tests/gestures.rs: the slider of nice-plug-egui, to show the gesture defect
 # that srui's slider fixes (02/D24-A).
 nice-plug-egui.workspace = true

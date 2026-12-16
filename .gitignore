@@ -1,2 +1,6 @@
 /target
 *.patch
+# Written by egui_kittest when a screenshot differs from its reference.
+**/tests/snapshots/**/*.diff.png
+**/tests/snapshots/**/*.new.png
+**/tests/snapshots/**/*.old.png

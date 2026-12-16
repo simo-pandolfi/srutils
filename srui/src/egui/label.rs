@@ -11,7 +11,7 @@ use ::egui::{Align, Align2, Color32, FontId, Pos2, Sense, Ui, vec2};
 use nice_plug::params::Param;
 
 use super::slot_metrics::TextMetrics;
-use crate::ui::WidgetDimension;
+use crate::ui::{WidgetDimension, short_value};
 
 /// A text of `font_size` in a rect of its own, `width` × `height`, aligned
 /// left, center or right and vertically centered.
@@ -78,26 +78,8 @@ pub fn render_label_with_margin(
     ui.add_space(text_metrics.label_padding);
 }
 
-/// Text of the parameter's value: `to_string()` of the [`Param`], with a leading number
-/// of more than 3 decimals rounded to 3 and its trailing zeros removed (a
-/// plain `FloatParam` prints a raw `f32` such as `0.38000003`).
+/// Text of the parameter's value: `to_string()` of the [`Param`], shortened by
+/// [`short_value`].
 pub fn format_param_value<P: Param>(param: &P) -> String {
-    let value_str = param.to_string();
-    let parts: Vec<&str> = value_str.splitn(2, ' ').collect();
-    if let Some(number_str) = parts.first() {
-        let decimals = number_str.split_once('.').map_or(0, |(_, d)| d.len());
-        if decimals <= 3 {
-            return value_str;
-        }
-        if let Ok(value) = number_str.parse::<f32>() {
-            let formatted = format!("{value:.3}");
-            let trimmed = formatted.trim_end_matches('0').trim_end_matches('.');
-            return if parts.len() > 1 {
-                format!("{trimmed} {}", parts[1])
-            } else {
-                trimmed.to_string()
-            };
-        }
-    }
-    value_str
+    short_value(param.to_string())
 }

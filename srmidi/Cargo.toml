@@ -1,0 +1,22 @@
+[package]
+name = "srmidi"
+description = "MIDI controllers moving parameters by key, with soft takeover"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+authors.workspace = true
+repository.workspace = true
+license = "MIT OR Apache-2.0"
+
+[features]
+# The MIDI ports of the computer, all together (srmidi::ports).
+ports = ["dep:midir"]
+
+# No nice-plug: neither here nor in srparams without its default features
+# (03/D44-C).
+[dependencies]
+srparams = { path = "../srparams", default-features = false }
+midir = { workspace = true, optional = true }
+serde.workspace = true
+toml.workspace = true

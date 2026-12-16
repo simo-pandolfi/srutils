@@ -156,3 +156,79 @@ fn an_empty_view_is_drawn() {
         render_view(ui, &view, &table, &setter, &theme, |_, _, _| {});
     });
 }
+
+/// Two rows of two sections: the columns are in line, the widgets in their
+/// section, the last row ends with the slot.
+#[test]
+fn sections_stand_side_by_side() {
+    let params = Arc::new(Root {
+        voice: ["BD", "CL"].map(|v| Voice {
+            level: FloatParam::new(
+                format!("{v} level"),
+                0.25,
+                FloatRange::Linear { min: 0.0, max: 1.0 },
+            ),
+            on: BoolParam::new(format!("{v} on"), false),
+        }),
+    });
+    let table = NiceParamTable::new(params.clone()).unwrap();
+    let layout = Layout::from_toml(
+        r#"
+        [[slots]]
+        name = "s"
+        title = "S"
+        items = [
+            { type = "SubSection", text = "A", width_units = 2 },
+            { type = "Custom", name = "a" },
+            { type = "Param", param = "voice[1].level", render = "SliderVertical" },
+            { type = "SubSection", text = "B", beside = true },
+            { type = "Custom", name = "b" },
+            { type = "SubSection", text = "C", width_units = 2 },
+            { type = "Custom", name = "c" },
+            { type = "SubSection", text = "D", beside = true },
+            { type = "Custom", name = "d" },
+            { type = "Param", param = "voice[2].on", render = "DoubleSwitch", label_mode = "Hidden" },
+        ]
+        [[views]]
+        name = "Main"
+        slots = ["s"]
+        "#,
+    )
+    .unwrap();
+    let (view, issues) = layout.resolve("Main", &table, false);
+    assert_eq!(issues, []);
+    let recorder = Arc::new(Recorder::default());
+    let gui = GuiContext::new(recorder.clone());
+    let setter = gui.param_setter();
+    let theme = Theme::dark();
+
+    let marks: RefCell<HashMap<String, (Pos2, f32)>> = RefCell::default();
+    let at = |name: &str| marks.borrow()[name];
+    let mut ui_fn = |ui: &mut Ui| {
+        render_view(ui, &view, &table, &setter, &theme, |ui, name, _| {
+            let place = (ui.cursor().min, ui.available_width());
+            marks.borrow_mut().insert(name.to_string(), place);
+        });
+    };
+    let mut d = Driver::new();
+    d.frame(Vec::new(), &mut ui_fn);
+
+    let [a, b, c, e] = ["a", "b", "c", "d"].map(at);
+    assert_eq!((a.0.y, c.0.y), (b.0.y, e.0.y));
+    assert_eq!((a.0.x, b.0.x), (c.0.x, e.0.x));
+    assert_eq!((a.1, b.1), (c.1, e.1));
+    assert!(b.0.x > a.0.x + a.1 && a.1 > 1.9 * b.1, "{marks:?}");
+    // The second row is below the slider, the tallest of the first one.
+    assert!(c.0.y > a.0.y + 100.0, "{marks:?}");
+
+    // The switch of the section on the right works, and nothing scrolls.
+    let mut x = 0.0;
+    while !params.voice[1].on.value() && x < e.1 {
+        d.click(e.0 + egui::vec2(x, 14.0), &mut ui_fn);
+        x += 8.0;
+    }
+    assert!(params.voice[1].on.value(), "{marks:?}");
+    assert!(recorder.violations().is_empty());
+    d.scroll(c.0, -200.0, &mut ui_fn);
+    assert_eq!(at("c"), c);
+}

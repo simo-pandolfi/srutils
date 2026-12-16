@@ -12,7 +12,7 @@ use std::sync::Arc;
 use egui::{Modifiers, Pos2, Rect, Ui, vec2};
 use nice_plug::context::gui::GuiContext;
 use nice_plug::prelude::*;
-use srui::egui::segmented::render_switch_segmented;
+use srui::egui::segmented::{render_segment_grid, render_switch_segmented};
 use srui::egui::slot_style::{SlotStyle, TextParamStyle};
 use srui::egui::text::{param_choices, render_choice_list, render_text_number};
 use srui::egui::theme::{Theme, ThemeRole};
@@ -279,5 +279,66 @@ fn segments_fill_the_width_and_write_the_index_of_their_choice() {
     d.wait(1.0, &mut ui_fn);
     d.double_click(first, &mut ui_fn);
     assert_eq!(shape.value(), Shape::Saw);
+    assert!(recorder.violations().is_empty());
+}
+
+/// 64 positions, of which a project shows only those with a name.
+#[test]
+fn a_segment_grid_shows_the_choices_given_on_rows() {
+    let recorder = Arc::new(Recorder::default());
+    let gui = GuiContext::new(recorder.clone());
+    let setter = gui.param_setter();
+    let param = IntParam::new("Rhythm", 40, IntRange::Linear { min: 0, max: 63 });
+    let slot = SlotStyle::from_theme(&Theme::dark(), 300.0);
+    let style = slot.widgets(ThemeRole::Main).switch;
+    let grid = |names: &[&str]| {
+        let choices: Vec<(usize, String)> = names
+            .iter()
+            .enumerate()
+            .map(|(i, name)| (i, name.to_string()))
+            .collect();
+        let rect = Cell::new(Rect::NOTHING);
+        let mut ui_fn = |ui: &mut Ui| {
+            rect.set(render_segment_grid(ui, &choices, &param, &setter, WIDTH, &style).rect);
+        };
+        let mut d = Driver::new();
+        d.frame(Vec::new(), &mut ui_fn);
+        let last = rect.get().max - vec2(5.0, 5.0);
+        d.click(last, &mut ui_fn);
+        rect.get()
+    };
+    let (button, gap) = (
+        style.single_metrics.height,
+        style.single_metrics.item_spacing,
+    );
+    let height = |rows: f32| rows * (button + gap) - gap;
+
+    // One row: the last button ends where the row ends.
+    let row = grid(&["A", "B", "C", "D"]);
+    assert_eq!(row.size(), vec2(WIDTH, height(1.0)));
+    assert_eq!(param.value(), 3);
+    assert_eq!(recorder.calls().len(), 3);
+
+    // A text wider than the row is cut, not drawn outside: a button a row.
+    let long = "A name far too long for a button of this width, whatever the font";
+    let column = grid(&[long, "B", "C"]);
+    assert_eq!(column.size(), vec2(WIDTH, height(3.0)));
+    assert_eq!(param.value(), 2);
+
+    // Five buttons on two or more rows: no button under the last corner.
+    let words = [
+        "Waltz one",
+        "Waltz two",
+        "Waltz six",
+        "Waltz ten",
+        "Waltz 12",
+    ];
+    let rows = grid(&words);
+    assert!(rows.height() > height(1.0) && rows.height() < height(5.0));
+
+    // Nothing to choose: no room taken, nothing written.
+    let calls = recorder.calls().len();
+    assert_eq!(grid(&[]).height(), 0.0);
+    assert_eq!(recorder.calls().len(), calls);
     assert!(recorder.violations().is_empty());
 }

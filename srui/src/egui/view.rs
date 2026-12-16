@@ -19,9 +19,10 @@
 //!   its edge;
 //! - the area of the view is painted with the background of the theme.
 
+use egui::epaint::RectShape;
 use egui::{
-    Align, Align2, CornerRadius, FontFamily, FontId, Frame, Layout, RichText, ScrollArea, Sense,
-    Stroke, StrokeKind, Ui, UiBuilder, Vec2,
+    Align, Align2, CornerRadius, FontFamily, FontId, Frame, Layout, Pos2, Rangef, Rect, RichText,
+    ScrollArea, Sense, Shape, Stroke, StrokeKind, Ui, UiBuilder, Vec2,
 };
 use nice_plug::prelude::ParamSetter;
 use srparams::nice::NiceParamTable;
@@ -164,12 +165,17 @@ impl<C: FnMut(&mut Ui, &str, &SlotStyle)> Pen<'_, C> {
     fn items(&mut self, ui: &mut Ui, items: &[Item]) {
         let m = &self.style.metrics;
         let sections = sections(items);
-        let last = sections.len().saturating_sub(1);
-        for (i, section) in sections.iter().enumerate() {
+        let rows: Vec<&[Section]> = sections.chunk_by(|_, next| next.beside).collect();
+        let last = rows.len().saturating_sub(1);
+        for (i, row) in rows.into_iter().enumerate() {
             let (is_first, is_last) = (i == 0, i == last);
             if !is_first {
                 ui.add_space(self.style.layout.subsection.group_gap);
             }
+            let [section] = row else {
+                ui.push_id(i, |ui| self.side_by_side(ui, row, is_first, is_last));
+                continue;
+            };
             ui.push_id(i, |ui| match section.title {
                 Some(title) => self.titled(ui, title, section, is_first, is_last),
                 None => {
@@ -197,15 +203,7 @@ impl<C: FnMut(&mut Ui, &str, &SlotStyle)> Pen<'_, C> {
     ) {
         let colors = &self.style.colors.subsection;
         let l = &self.style.layout.subsection;
-        let rounding = if is_first {
-            CornerRadius {
-                nw: 0,
-                ne: 0,
-                ..l.rounding
-            }
-        } else {
-            l.rounding
-        };
+        let rounding = self.section_rounding(is_first);
         // The frame adds its padding and its border around the content.
         let chrome = l.inner_padding.sum().y + 2.0 * l.border_width;
         let height = if is_last {
@@ -221,13 +219,86 @@ impl<C: FnMut(&mut Ui, &str, &SlotStyle)> Pen<'_, C> {
             .show(ui, |ui| {
                 ui.set_min_width(ui.available_width());
                 ui.set_min_height(height);
-                ui.vertical_centered(|ui| {
-                    let text = RichText::new(title).size(l.title_font_size);
-                    ui.label(text.color(colors.title_color));
-                });
-                ui.add_space(self.style.metrics.subsection_title_gap);
-                self.rows(ui, section.items);
+                self.title_and_rows(ui, title, section.items);
             });
+    }
+
+    fn section_rounding(&self, is_first: bool) -> CornerRadius {
+        let rounding = self.style.layout.subsection.rounding;
+        if is_first {
+            CornerRadius {
+                nw: 0,
+                ne: 0,
+                ..rounding
+            }
+        } else {
+            rounding
+        }
+    }
+
+    fn title_and_rows(&mut self, ui: &mut Ui, title: &str, items: &[Item]) {
+        let font_size = self.style.layout.subsection.title_font_size;
+        let color = self.style.colors.subsection.title_color;
+        ui.vertical_centered(|ui| {
+            ui.label(RichText::new(title).size(font_size).color(color));
+        });
+        ui.add_space(self.style.metrics.subsection_title_gap);
+        self.rows(ui, items);
+    }
+
+    /// Framed sections of the same height, each laid out as a slot of its own
+    /// width.
+    fn side_by_side(&mut self, ui: &mut Ui, row: &[Section], is_first: bool, is_last: bool) {
+        let colors = self.style.colors;
+        let layout = self.style.layout;
+        let l = &layout.subsection;
+        let area = ui.available_rect_before_wrap();
+        let units: f32 = row.iter().map(|s| s.width_units).sum();
+        let unit = (area.width() - l.group_gap * (row.len() - 1) as f32).max(0.0) / units;
+
+        let mut height = if is_last { area.height() } else { 0.0 };
+        let mut left = area.left();
+        let mut frames = Vec::new();
+        for (i, section) in row.iter().enumerate() {
+            let width = unit * section.width_units;
+            let rect = Rect::from_min_size(Pos2::new(left, area.top()), Vec2::new(width, 0.0));
+            left += width + l.group_gap;
+            // Under the content, which decides its height.
+            frames.push((ui.painter().add(Shape::Noop), rect));
+
+            let style = SlotStyle::new(SlotMetrics::from_slot_width(width), colors, layout);
+            // As `Frame` does: the padding inside the border.
+            let chrome = l.inner_padding.sum() + Vec2::splat(2.0 * l.border_width);
+            let inner = Rect::from_min_size(
+                rect.min + l.inner_padding.left_top() + Vec2::splat(l.border_width),
+                Vec2::new((width - chrome.x).max(0.0), 0.0),
+            );
+            let mut ui = ui.new_child(
+                UiBuilder::new()
+                    .id_salt(i)
+                    .max_rect(inner)
+                    .layout(Layout::top_down(Align::Min)),
+            );
+            ui.shrink_clip_rect(Rect::from_x_y_ranges(rect.x_range(), Rangef::EVERYTHING));
+            Pen {
+                table: self.table,
+                setter: self.setter,
+                style: &style,
+                custom: &mut *self.custom,
+            }
+            .title_and_rows(&mut ui, section.title.unwrap_or_default(), section.items);
+            height = height.max(ui.min_rect().height() + chrome.y);
+        }
+
+        let rounding = self.section_rounding(is_first);
+        let stroke = Stroke::new(l.border_width, colors.subsection.border_color);
+        let fill = colors.subsection.background;
+        for (shape, mut rect) in frames {
+            rect.max.y = rect.min.y + height;
+            let frame = RectShape::new(rect, rounding, fill, stroke, StrokeKind::Inside);
+            ui.painter().set(shape, frame);
+        }
+        ui.allocate_space(Vec2::new(area.width(), height));
     }
 
     fn rows(&mut self, ui: &mut Ui, items: &[Item]) {

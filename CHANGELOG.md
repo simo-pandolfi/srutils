@@ -26,6 +26,22 @@ Development tags are pre-release tags `v0.1.0-dev.N`.
 
 ### Added
 
+- `srmidi::ports` (plan 03, D44, C1; feature `ports`, midir 0.11): all the MIDI inputs of the computer at once, each
+  with its name; `srmidi::Message` reads their notes and control changes.
+- `srmidi` (plan 03, D44-C): control changes to parameters by key, from a TOML file, with soft takeover. The source of
+  the messages is up to the program; it does not depend on nice-plug.
+- Views in a terminal (plan 03, step 8a; `srui::tui`, feature `tui`, with ratatui 0.30): slots, sections, knobs, sliders,
+  switches, segments and text from the same layout files as egui, values read through `ParamReader`. The project draws
+  its custom items with `CustomItems`.
+- `srui::ui::edit`: what a key does to the parameter in focus (step, next choice, default), inside a host gesture;
+  `srui::ui::short_value`, the rounding of the values, shared by egui and the terminal.
+- Screenshots in the tests of `srui` with `egui_kittest` (plan 03, step 4c, D43-B): colors and margins by value, every
+  widget against reference pictures in the two themes.
+- Sub-sections side by side (plan 03, step 6): `beside = true` puts a `SubSection` of the layout at the right of the one
+  before it, `width_units` gives its share of the row. `Item::SubSection` holds a `SubSection`; `Section` has `beside`
+  and `width_units`.
+- Segments on several rows (plan 03, step 6; `srui::egui::segmented::render_segment_grid`): the values given, such as
+  only those with a name, as buttons of the same width, as many per row as the widest text allows.
 - A whole view with egui (plan 03, step 5b; `srui::egui::view::render_view`), from srsynth: slots with title bar and
   scroll area, titled sections, rows of knobs and vertical sliders, smaller widgets stacked beside them; custom slots
   and items are drawn by the project. `srui::egui::param::render_param_view` draws a parameter of a view with its
