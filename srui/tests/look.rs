@@ -15,7 +15,7 @@
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use egui::{Color32, Pos2, Ui, UiBuilder, Vec2, pos2, vec2};
-use egui_kittest::{Harness, SnapshotResults};
+use egui_kittest::{Harness, OsThreshold, SnapshotOptions, SnapshotResults};
 use nice_plug::context::gui::GuiContext;
 use nice_plug::prelude::*;
 use srparams::SrParams;
@@ -144,13 +144,16 @@ fn near(a: Color32, b: Color32) -> bool {
 #[test]
 fn every_widget_is_as_in_the_pictures() {
     let _turn = take_turn();
+    // The pictures come from Linux. WARP, on Windows, rounds some edges otherwise:
+    // 5 lets through about 3 levels of gray in 255, and no pixel beyond that.
+    let options = SnapshotOptions::new().threshold(OsThreshold::default().windows(5.0));
     let mut results = SnapshotResults::new();
     for (kind, name) in [
         (ThemeKind::Dark, "widgets_dark"),
         (ThemeKind::Light, "widgets_light"),
     ] {
         let mut harness = window(WIDGETS, kind, vec2(640.0, 450.0), 1.0);
-        results.add(harness.try_snapshot(name));
+        results.add(harness.try_snapshot_options(name, &options));
     }
     results.unwrap();
 }
