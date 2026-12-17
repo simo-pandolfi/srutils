@@ -12,7 +12,7 @@
 //!   change made on purpose look at the `.new.png` beside them, then write them
 //!   again: variable `UPDATE_SNAPSHOTS` set to `true`, and this test.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use egui::{Color32, Pos2, Ui, UiBuilder, Vec2, pos2, vec2};
 use egui_kittest::{Harness, SnapshotResults};
@@ -94,6 +94,15 @@ const WIDGETS: &str = r#"
     slots = ["rows", "cells"]
 "#;
 
+/// One test at a time draws: keep the guard for the whole test. On Windows
+/// `egui_kittest` draws with WARP, which can crash the process (0xc0000005)
+/// when two windows are drawn together (emilk/egui#8772).
+fn take_turn() -> MutexGuard<'static, ()> {
+    static TURN: Mutex<()> = Mutex::new(());
+    // A failed test must not make the other one fail too.
+    TURN.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// A window of `size` points that draws the view of `toml`.
 fn window(toml: &str, kind: ThemeKind, size: Vec2, scale: f32) -> Harness<'static> {
     let range = FloatRange::Linear { min: 0.0, max: 1.0 };
@@ -134,6 +143,7 @@ fn near(a: Color32, b: Color32) -> bool {
 
 #[test]
 fn every_widget_is_as_in_the_pictures() {
+    let _turn = take_turn();
     let mut results = SnapshotResults::new();
     for (kind, name) in [
         (ThemeKind::Dark, "widgets_dark"),
@@ -147,6 +157,7 @@ fn every_widget_is_as_in_the_pictures() {
 
 #[test]
 fn a_view_has_the_colors_of_its_theme() {
+    let _turn = take_turn();
     for kind in [ThemeKind::Dark, ThemeKind::Light] {
         let theme = Theme::from_kind(kind);
         for scale in [1.0, 1.5] {
