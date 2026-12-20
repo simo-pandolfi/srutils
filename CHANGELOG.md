@@ -8,6 +8,8 @@ Development tags are pre-release tags `v0.1.0-dev.N`.
 
 ### Changed
 
+- The repository is public. README: the current development tag, no instructions for a private repository;
+  new description of `srui`.
 - Compact rows of `render_text_number`: the `−` and `+` buttons are in line with the value.
 - Sliders drag with the left button only: the right one is for the enable parameter. The drag is in one place for every
   widget; `srui::egui::slider::drag_travel` is no longer public.

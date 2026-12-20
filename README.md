@@ -18,12 +18,11 @@ are part of the API, so a project that imports srutils must use the same version
 
 ```toml
 [workspace.dependencies]
-srui = { git = "https://github.com/simo-pandolfi/srutils.git", tag = "v0.1.0-dev.1" }
-srparams = { git = "https://github.com/simo-pandolfi/srutils.git", tag = "v0.1.0-dev.1" }
+srui = { git = "https://github.com/simo-pandolfi/srutils.git", tag = "v0.1.0-dev.4" }
+srparams = { git = "https://github.com/simo-pandolfi/srutils.git", tag = "v0.1.0-dev.4" }
 ```
 
-The repository is private: Cargo fetches it with the git command line (`[net] git-fetch-with-cli = true` in the
-importing project's `.cargo/config.toml`).
+Development tags (`v0.1.0-dev.N`) may change the API from one tag to the next. The crates are not on crates.io yet.
 
 ## Verification
 

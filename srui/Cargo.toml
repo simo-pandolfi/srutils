@@ -1,6 +1,6 @@
 [package]
 name = "srui"
-description = "Common egui UI for nice-plug plugins (pre-study, plan 02/D25-A): theme, colors, metrics, parameter widgets"
+description = "UI for nice-plug plugins: themes, parameter widgets, views and slots from layout files, for egui and the terminal"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
