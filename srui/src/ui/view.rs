@@ -20,8 +20,8 @@ use std::fmt;
 
 use srparams::{ParamKey, ParamKind, ParamReader, ParamRef};
 
-use super::layout::{ItemDef, Layout, ParamDef, SlotDef, ViewDef};
-use super::{ParamRenderType, RenderableLabelMode};
+use super::layout::{ItemDef, Layout, ParamDef, SlotDef, ViewDef, choice_text};
+use super::{ParamRenderType, RenderableLabelMode, ThemeRole};
 
 /// A view ready to be drawn.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -88,6 +88,19 @@ pub struct ParamView {
     /// The text to show: that of the layout, or the parameter's name.
     pub label: String,
     pub label_mode: RenderableLabelMode,
+    pub role: ThemeRole,
+    /// The choices by index, if the layout has texts for some of them; empty
+    /// for those of the parameter itself.
+    pub choices: Vec<ChoiceView>,
+}
+
+/// A choice of a parameter whose texts are in the layout.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChoiceView {
+    /// The text to show: that of the layout, or the parameter's own.
+    pub text: String,
+    /// What the pointer says of it.
+    pub hint: Option<String>,
 }
 
 impl View {
@@ -137,6 +150,16 @@ pub enum LayoutIssue {
         param: ParamKey,
         render: ParamRenderType,
     },
+    /// `choice_labels` or `choice_hints` of a parameter that does not exist or
+    /// has no choices.
+    NoChoices {
+        param: ParamKey,
+    },
+    /// A text for a choice that the parameter does not have.
+    UnknownChoice {
+        param: ParamKey,
+        choice: String,
+    },
     /// A custom slot or item the project does not draw ([`Layout::check`]
     /// only).
     UnknownCustom {
@@ -171,6 +194,15 @@ impl fmt::Display for LayoutIssue {
                 f,
                 "slot \"{slot}\": \"{param}\" cannot be drawn as {render:?}"
             ),
+            Self::NoChoices { param } => {
+                write!(
+                    f,
+                    "choice texts: \"{param}\" is not a parameter with choices"
+                )
+            }
+            Self::UnknownChoice { param, choice } => {
+                write!(f, "choice texts: \"{param}\" has no choice \"{choice}\"")
+            }
             Self::UnknownCustom { slot, name } => {
                 write!(f, "slot \"{slot}\": nobody draws \"{name}\"")
             }
@@ -207,6 +239,7 @@ impl Layout {
         show_hidden: bool,
     ) -> (View, Vec<LayoutIssue>) {
         let mut issues = Vec::new();
+        self.check_choices(params, &mut issues);
         let Some(def) = self.view(name) else {
             issues.push(LayoutIssue::UnknownView(name.to_string()));
             return (View::default(), issues);
@@ -217,7 +250,7 @@ impl Layout {
             let slots: Vec<Slot> = self
                 .slots_of(def, names, &mut issues)
                 .into_iter()
-                .map(|slot| resolve_slot(slot, params, show_hidden, &mut issues))
+                .map(|slot| resolve_slot(self, slot, params, show_hidden, &mut issues))
                 .collect();
             if !slots.is_empty() {
                 let weight = def.row_weights.get(i).copied().unwrap_or(1.0);
@@ -232,6 +265,7 @@ impl Layout {
     /// test of the project. `custom`: the custom slots and items it draws.
     pub fn check(&self, params: &impl ParamReader, custom: &[&str]) -> Vec<LayoutIssue> {
         let mut issues = Vec::new();
+        self.check_choices(params, &mut issues);
         if let Some(name) = &self.default_view
             && self.view(name).is_none()
         {
@@ -244,7 +278,7 @@ impl Layout {
             }
         }
         for slot in &self.slots {
-            resolve_slot(slot, params, true, &mut issues);
+            resolve_slot(self, slot, params, true, &mut issues);
             let items = slot.items.iter().filter_map(|i| match i {
                 ItemDef::Custom { name } => Some(name),
                 _ => None,
@@ -279,6 +313,60 @@ impl Layout {
         }
         found
     }
+
+    /// Reports the texts of choices that do not exist.
+    fn check_choices(&self, params: &impl ParamReader, issues: &mut Vec<LayoutIssue>) {
+        for (key, texts) in self.choice_labels.iter().chain(&self.choice_hints) {
+            // A key for every instance: the first one speaks for all.
+            let first = || params.find(&ParamKey::new(key.module(), 1, key.name()).ok()?);
+            let found = params
+                .find(key)
+                .or_else(|| (key.index() == 0).then(first).flatten());
+            let choices = found.map(|p| own_choices(params, p)).unwrap_or_default();
+            if choices.is_empty() {
+                let param = key.clone();
+                issues.push(LayoutIssue::NoChoices { param });
+                continue;
+            }
+            for choice in texts.keys().filter(|c| !choices.contains(c)) {
+                issues.push(LayoutIssue::UnknownChoice {
+                    param: key.clone(),
+                    choice: choice.clone(),
+                });
+            }
+        }
+    }
+
+    /// The choices of `param` with the texts of the layout; empty without any.
+    fn choices(
+        &self,
+        key: &ParamKey,
+        param: ParamRef,
+        params: &impl ParamReader,
+    ) -> Vec<ChoiceView> {
+        let mut any = false;
+        let choices = own_choices(params, param)
+            .into_iter()
+            .map(|own| {
+                let label = choice_text(&self.choice_labels, key, &own).cloned();
+                let hint = choice_text(&self.choice_hints, key, &own).cloned();
+                any |= label.is_some() || hint.is_some();
+                let text = label.unwrap_or(own);
+                ChoiceView { text, hint }
+            })
+            .collect();
+        if any { choices } else { Vec::new() }
+    }
+}
+
+/// The parameter's own texts of its choices; empty for a continuous one.
+fn own_choices(params: &impl ParamReader, p: ParamRef) -> Vec<String> {
+    let Some(steps) = params.step_count(p) else {
+        return Vec::new();
+    };
+    (0..=steps)
+        .map(|i| params.text_of(p, i as f32 / steps.max(1) as f32))
+        .collect()
 }
 
 fn check_weights(view: &ViewDef, issues: &mut Vec<LayoutIssue>) {
@@ -293,6 +381,7 @@ fn check_weights(view: &ViewDef, issues: &mut Vec<LayoutIssue>) {
 }
 
 fn resolve_slot(
+    layout: &Layout,
     def: &SlotDef,
     params: &impl ParamReader,
     show_hidden: bool,
@@ -303,7 +392,8 @@ fn resolve_slot(
         None => {
             let items = def.items.iter().filter_map(|item| match item {
                 ItemDef::Param(p) => {
-                    resolve_param(&def.name, p, params, show_hidden, issues).map(Item::Param)
+                    resolve_param(layout, &def.name, p, params, show_hidden, issues)
+                        .map(Item::Param)
                 }
                 ItemDef::SubSection {
                     text,
@@ -333,6 +423,7 @@ fn resolve_slot(
 }
 
 fn resolve_param(
+    layout: &Layout,
     slot: &str,
     def: &ParamDef,
     params: &impl ParamReader,
@@ -384,5 +475,7 @@ fn resolve_param(
             .clone()
             .unwrap_or_else(|| params.name(param).to_string()),
         label_mode: def.label_mode,
+        role: def.role,
+        choices: layout.choices(&def.param, param, params),
     })
 }

@@ -24,6 +24,7 @@
 use ::egui::{Color32, Context, CornerRadius, Margin, vec2};
 
 use super::color::{oklch_adjust, oklch_color};
+pub use crate::ui::ThemeRole;
 
 const WIDGET_SPACING: f32 = 5.0;
 const WIDGET_GAP: f32 = 5.0;
@@ -102,48 +103,6 @@ impl ThemeKind {
         }
     }
 }
-
-// ============================================================================
-// THEME ROLE
-// ============================================================================
-
-/// Color role of a widget (03/D24-B; srsynth `ThemeModuleCategory`).
-///
-/// Also the index of the per-role arrays ([`Theme::categories`],
-/// `SlotColors::categories`, `SlotStyle::widget_styles`): the discriminants
-/// are `0..COUNT` in declaration order, checked at compile time below. Not
-/// exhaustive: a role can be added without breaking the users of the crate.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[non_exhaustive]
-pub enum ThemeRole {
-    /// Ordinary parameters (srsynth audio, control and effect modules).
-    #[default]
-    Main,
-    /// Modulation amounts (srsynth mod patch).
-    Modulation,
-}
-
-impl ThemeRole {
-    /// Number of roles: the length of every per-role array.
-    pub const COUNT: usize = 2;
-
-    /// Every role, in index order.
-    pub const ALL: [ThemeRole; Self::COUNT] = [ThemeRole::Main, ThemeRole::Modulation];
-
-    /// Index of the role in the per-role arrays.
-    pub const fn index(self) -> usize {
-        self as usize
-    }
-}
-
-// `ALL` lists the roles in discriminant order: `ALL[i].index() == i`.
-const _: () = {
-    let mut i = 0;
-    while i < ThemeRole::COUNT {
-        assert!(ThemeRole::ALL[i].index() == i);
-        i += 1;
-    }
-};
 
 // ============================================================================
 // COMPONENT THEMES

@@ -34,6 +34,20 @@
 //!
 //! A parameter is written with its id (D38-A), the one the host sees.
 //!
+//! The texts of the choices of a parameter, shorter than its own, and what the
+//! pointer says of each:
+//!
+//! ```toml
+//! [choice_labels."vco.waveform"]    # every vco; "vco[2].waveform" for one
+//! Sine = "~"                        # the text of the parameter = the one shown
+//!
+//! [choice_hints."global.velocity_curve"]
+//! Soft = "Louder at low velocities"
+//! ```
+//!
+//! A choice that is not there keeps the text of the parameter. The quotes
+//! around the id are needed.
+//!
 //! There is no global and no search for files (D13-A): the project includes its
 //! default layout in the program and gives [`Layout::load`] the path of an
 //! optional file of the user. A wrong file is never a panic: the default stays,
@@ -49,16 +63,23 @@
 //!   for what is not a parameter;
 //! - an unknown field is an error, not ignored.
 //!
-//! Not here yet: the short texts of the choices (srsynth `choice_labels`) and
-//! the modulation patches, which come with srsynth.
+//! - the texts of the choices belong to a parameter, not to the type of its
+//!   values, which this crate does not know;
+//! - a modulation patch is a `Param` with `enable` and `role = "Modulation"`.
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Deserializer};
 use srparams::ParamKey;
 
-use super::{ParamRenderType, RenderableLabelMode};
+use super::{ParamRenderType, RenderableLabelMode, ThemeRole};
+
+/// Texts for the choices of some parameters: by parameter, then by the text the
+/// parameter itself gives to the choice. A key without an instance number is
+/// for every instance of its module.
+pub type ChoiceTexts = BTreeMap<ParamKey, BTreeMap<String, String>>;
 
 /// Slots and views, as written in the file.
 #[derive(Debug, Clone, PartialEq, Default, Deserialize)]
@@ -70,6 +91,12 @@ pub struct Layout {
     pub slots: Vec<SlotDef>,
     #[serde(default)]
     pub views: Vec<ViewDef>,
+    /// Shown instead of the parameter's own texts.
+    #[serde(default, deserialize_with = "choice_texts")]
+    pub choice_labels: ChoiceTexts,
+    /// Shown by the pointer on a choice.
+    #[serde(default, deserialize_with = "choice_texts")]
+    pub choice_hints: ChoiceTexts,
 }
 
 /// A panel of the UI.
@@ -134,6 +161,8 @@ pub struct ParamDef {
     /// Text instead of the parameter's name.
     pub label: Option<String>,
     pub label_mode: RenderableLabelMode,
+    /// Its colors.
+    pub role: ThemeRole,
 }
 
 /// An item with the fields of every type. serde's own enums with a `type` field
@@ -151,6 +180,7 @@ struct RawItem {
     render: Option<ParamRenderType>,
     label: Option<String>,
     label_mode: Option<RenderableLabelMode>,
+    role: Option<ThemeRole>,
     text: Option<String>,
     beside: Option<bool>,
     width_units: Option<f32>,
@@ -181,6 +211,7 @@ impl TryFrom<RawItem> for ItemDef {
             ("render", raw.render.is_some(), of_param),
             ("label", raw.label.is_some(), of_param),
             ("label_mode", raw.label_mode.is_some(), of_param),
+            ("role", raw.role.is_some(), of_param),
             (
                 "text",
                 raw.text.is_some(),
@@ -202,6 +233,7 @@ impl TryFrom<RawItem> for ItemDef {
                 render: raw.render.unwrap_or_default(),
                 label: raw.label,
                 label_mode: raw.label_mode.unwrap_or_default(),
+                role: raw.role.unwrap_or_default(),
             }),
             SubSection => Self::SubSection {
                 text: raw.text.ok_or_else(|| missing("text"))?,
@@ -243,6 +275,30 @@ fn key<'de, D: Deserializer<'de>>(d: D) -> Result<Option<ParamKey>, D::Error> {
     ParamKey::parse(&id)
         .map(Some)
         .map_err(|e| serde::de::Error::custom(format!("parameter \"{id}\": {e}")))
+}
+
+fn choice_texts<'de, D: Deserializer<'de>>(d: D) -> Result<ChoiceTexts, D::Error> {
+    BTreeMap::<String, BTreeMap<String, String>>::deserialize(d)?
+        .into_iter()
+        .map(|(id, texts)| match ParamKey::parse(&id) {
+            Ok(key) => Ok((key, texts)),
+            Err(e) => Err(serde::de::Error::custom(format!("parameter \"{id}\": {e}"))),
+        })
+        .collect()
+}
+
+/// The text for `choice` of `param`: that of its instance, or the one for every
+/// instance.
+pub(super) fn choice_text<'a>(
+    texts: &'a ChoiceTexts,
+    param: &ParamKey,
+    choice: &str,
+) -> Option<&'a String> {
+    let of = |key: &ParamKey| texts.get(key)?.get(choice);
+    of(param).or_else(|| {
+        let every = ParamKey::new(param.module(), 0, param.name()).ok()?;
+        of(&every)
+    })
 }
 
 fn items<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<ItemDef>, D::Error> {
@@ -350,7 +406,8 @@ impl Layout {
 
     /// Changes of `user` over this layout (srsynth's rules): a slot replaces
     /// the one with its name, or is added; the views, if it has any, replace
-    /// all of them; the default view, if given, replaces this one.
+    /// all of them; the default view, if given, replaces this one; the text of
+    /// a choice replaces the one of the same choice and key.
     pub fn merge(&mut self, user: Layout) {
         for slot in user.slots {
             match self.slots.iter_mut().find(|s| s.name == slot.name) {
@@ -363,6 +420,14 @@ impl Layout {
         }
         if user.default_view.is_some() {
             self.default_view = user.default_view;
+        }
+        for (mine, user) in [
+            (&mut self.choice_labels, user.choice_labels),
+            (&mut self.choice_hints, user.choice_hints),
+        ] {
+            for (key, texts) in user {
+                mine.entry(key).or_default().extend(texts);
+            }
         }
     }
 

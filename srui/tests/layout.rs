@@ -11,11 +11,11 @@ use std::sync::Arc;
 use nice_plug::prelude::*;
 use srparams::nice::NiceParamTable;
 use srparams::{ParamKey, ParamReader, SrParams};
-use srui::ui::ParamRenderType;
 use srui::ui::flow::{Cluster, FlowMetrics, pack, sections};
 use srui::ui::focus::Focus;
 use srui::ui::layout::Layout;
 use srui::ui::view::{Item, LayoutIssue, SlotContent, SubSection};
+use srui::ui::{ParamRenderType, ThemeRole};
 
 #[derive(SrParams)]
 pub struct Seq {
@@ -349,4 +349,137 @@ fn sections_side_by_side() {
     assert!(toml("beside = true, width_units = 2.5").is_ok());
     assert!(toml("width_units = 0").is_err());
     assert!(toml("label = \"B\"").is_err());
+}
+
+#[derive(Enum, Debug, PartialEq, Clone, Copy)]
+pub enum Shape {
+    Sine,
+    #[name = "Saw up"]
+    SawUp,
+}
+
+#[derive(SrParams)]
+pub struct Osc {
+    pub shape: EnumParam<Shape>,
+    pub level: FloatParam,
+}
+
+#[derive(SrParams)]
+#[srparams(root)]
+pub struct Synth {
+    pub osc: [Osc; 2],
+}
+
+fn synth() -> NiceParamTable {
+    let unit = FloatRange::Linear { min: 0.0, max: 1.0 };
+    NiceParamTable::new(Arc::new(Synth {
+        osc: ["A", "B"].map(|o| Osc {
+            shape: EnumParam::new(format!("{o} shape"), Shape::Sine),
+            level: FloatParam::new(format!("{o} level"), 0.5, unit),
+        }),
+    }))
+    .unwrap()
+}
+
+const CHOICES: &str = r#"
+    [choice_labels."osc.shape"]
+    Sine = "~"
+    "Saw up" = "/|"
+    [choice_labels."osc[2].shape"]
+    Sine = "S"
+    [choice_hints."osc[2].shape"]
+    "Saw up" = "Bright"
+    [[slots]]
+    name = "osc"
+    title = "Osc"
+    items = [
+        { type = "Param", param = "osc[1].shape", render = "Segmented" },
+        { type = "Param", param = "osc[2].shape", role = "Modulation" },
+        { type = "Param", param = "osc[1].level" },
+    ]
+    [[views]]
+    name = "Main"
+    slots = ["osc"]
+"#;
+
+fn params_of(layout: &Layout) -> Vec<srui::ui::view::ParamView> {
+    let (view, issues) = layout.resolve("Main", &synth(), false);
+    assert_eq!(issues, []);
+    let slot = view.slots().next().unwrap();
+    let params = slot.items().iter().filter_map(|i| match i {
+        Item::Param(p) => Some(p.clone()),
+        _ => None,
+    });
+    params.collect()
+}
+
+#[test]
+fn the_choices_have_the_texts_of_the_layout() {
+    let mut layout = Layout::from_toml(CHOICES).unwrap();
+    assert_eq!(layout.check(&synth(), &[]), []);
+    let texts = |i: usize, layout: &Layout| -> Vec<(String, Option<String>)> {
+        let choices = params_of(layout)[i].choices.clone();
+        choices.into_iter().map(|c| (c.text, c.hint)).collect()
+    };
+    let own = |s: &str| (s.to_string(), None);
+    assert_eq!(texts(0, &layout), [own("~"), own("/|")]);
+    // The text of the instance, or the one for all of them.
+    let bright = ("/|".to_string(), Some("Bright".to_string()));
+    assert_eq!(texts(1, &layout), [own("S"), bright]);
+    assert_eq!(texts(2, &layout), []);
+
+    let roles: Vec<_> = params_of(&layout).iter().map(|p| p.role).collect();
+    assert_eq!(
+        roles,
+        [ThemeRole::Main, ThemeRole::Modulation, ThemeRole::Main]
+    );
+
+    // The user's file changes a text and leaves the others.
+    let user = "[choice_labels.\"osc.shape\"]\nSine = \"sin\"";
+    layout.merge(Layout::from_toml(user).unwrap());
+    assert_eq!(texts(0, &layout), [own("sin"), own("/|")]);
+
+    // Without texts, or with some of them only.
+    layout.choice_labels.clear();
+    assert_eq!(texts(0, &layout), []);
+    assert_eq!(texts(1, &layout)[0], own("Sine"));
+}
+
+#[test]
+fn texts_of_choices_that_do_not_exist_are_reported() {
+    let layout = Layout::from_toml(
+        r#"
+        [choice_labels."osc.shape"]
+        Square = "[]"
+        [choice_labels."osc.level"]
+        Low = "L"
+        [choice_hints."lfo.shape"]
+        Sine = "Round"
+        "#,
+    )
+    .unwrap();
+    let key = |id: &str| ParamKey::parse(id).unwrap();
+    assert_eq!(
+        layout.check(&synth(), &[]),
+        [
+            LayoutIssue::NoChoices {
+                param: key("osc.level")
+            },
+            LayoutIssue::UnknownChoice {
+                param: key("osc.shape"),
+                choice: "Square".into()
+            },
+            LayoutIssue::NoChoices {
+                param: key("lfo.shape")
+            },
+        ]
+    );
+
+    let error = Layout::from_toml("[choice_labels.\"Osc.shape\"]\nSine = \"~\"").unwrap_err();
+    assert!(error.to_string().contains("Osc.shape"), "{error}");
+    let error = Layout::from_toml(
+        "[[slots]]\nname = \"a\"\ntitle = \"A\"\nitems = [{ type = \"Separator\", role = \"Main\" }]",
+    )
+    .unwrap_err();
+    assert!(error.to_string().contains("role"), "{error}");
 }

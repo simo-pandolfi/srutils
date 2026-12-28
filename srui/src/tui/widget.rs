@@ -84,7 +84,21 @@ fn after(area: Rect, n: u16) -> Rect {
 
 /// The value of `p`, as short as in the GUI.
 pub(super) fn value_text(params: &impl ParamReader, p: &ParamView) -> String {
-    short_value(params.text(p.param))
+    if p.choices.is_empty() {
+        return short_value(params.text(p.param));
+    }
+    let steps = p.choices.len() - 1;
+    let current = (params.normalized(p.param) * steps as f32).round() as usize;
+    p.choices[current.min(steps)].text.clone()
+}
+
+/// The text of choice `index` of `steps + 1`: that of the layout, or the
+/// parameter's own.
+fn choice_text(params: &impl ParamReader, p: &ParamView, index: usize, steps: usize) -> String {
+    match p.choices.get(index) {
+        Some(choice) => choice.text.clone(),
+        None => params.text_of(p.param, index as f32 / steps as f32),
+    }
 }
 
 /// "■" or "□" for the enable parameter, if there is one.
@@ -272,7 +286,7 @@ pub fn render_row(
             text(buf, rest, symbol, style, false);
         }
         ParamRenderType::DoubleSwitch => {
-            let (off, on) = (params.text_of(p.param, 0.0), params.text_of(p.param, 1.0));
+            let (off, on) = (choice_text(params, p, 0, 1), choice_text(params, p, 1, 1));
             let is_on = value >= 0.5;
             let of = |active| if active { style.value } else { style.inactive };
             let n = text(buf, rest, &off, of(!is_on), false);
@@ -319,7 +333,7 @@ fn segments(
     let steps = params.step_count(p.param).unwrap_or(0).max(1);
     let current = (value * steps as f32).round() as usize;
     let texts: Vec<String> = (0..=steps)
-        .map(|i| params.text_of(p.param, i as f32 / steps as f32))
+        .map(|i| choice_text(params, p, i, steps))
         .collect();
     let all: usize = texts.iter().map(|t| t.chars().count() + 1).sum();
     if all > area.width as usize + 1 {

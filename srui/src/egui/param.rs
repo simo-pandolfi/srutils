@@ -14,7 +14,7 @@ use srparams::{ParamReader, ParamRef};
 
 use crate::egui::gesture::is_bipolar;
 use crate::egui::knob::{KnobSize, knob};
-use crate::egui::segmented::render_switch_segmented;
+use crate::egui::segmented::switch_segmented;
 use crate::egui::slider::{
     render_slider_horizontal, render_slider_horizontal_with_bool, slider_core,
 };
@@ -22,9 +22,9 @@ use crate::egui::slider_vertical::slider_vertical;
 use crate::egui::slot_style::CategoryWidgetStyles;
 use crate::egui::switch::{render_switch_double, render_switch_led};
 use crate::egui::text::{
-    param_choices, render_choice_list, render_text_number, render_text_number_with_bool,
+    choice_list, param_choices, render_text_number, render_text_number_with_bool,
 };
-use crate::ui::view::ParamView;
+use crate::ui::view::{ChoiceView, ParamView};
 use crate::ui::{ParamRenderType, RenderableLabelMode, WidgetDimension};
 
 /// Draws parameter `p` of `table` as `render` says, `width` wide, with the
@@ -77,6 +77,7 @@ pub fn render_param(
         width,
         dimension,
         label_mode,
+        choices: &[],
     };
     draw(ui, table.param(p), &args)
 }
@@ -122,13 +123,15 @@ pub fn render_param_with_bool(
         width,
         dimension,
         label_mode,
+        choices: &[],
     };
     draw(ui, table.param(p), &args)
 }
 
 /// Draws a parameter of a [`View`](crate::ui::view::View), with the label, the
-/// enable parameter and the way to draw of the layout: [`render_param`], or
-/// [`render_param_with_bool`] if it has an enable parameter.
+/// enable parameter, the texts of the choices and the way to draw of the
+/// layout: [`render_param`], or [`render_param_with_bool`] if it has an enable
+/// parameter. `widgets` are those of its role.
 pub fn render_param_view(
     ui: &mut Ui,
     table: &NiceParamTable,
@@ -152,6 +155,7 @@ pub fn render_param_view(
         width,
         dimension,
         label_mode: p.label_mode,
+        choices: &p.choices,
     };
     draw(ui, table.param(p.param), &args)
 }
@@ -193,14 +197,32 @@ struct Args<'a> {
     width: f32,
     dimension: WidgetDimension,
     label_mode: RenderableLabelMode,
+    /// Those of the layout; empty for the parameter's own.
+    choices: &'a [ChoiceView],
+}
+
+impl Args<'_> {
+    /// Index and text of the choices of `param`.
+    fn choices<P: Param>(&self, param: &P) -> Vec<(usize, String)> {
+        if self.choices.is_empty() {
+            return param_choices(param);
+        }
+        let texts = self.choices.iter().map(|c| c.text.clone());
+        texts.enumerate().collect()
+    }
+
+    fn hint(&self, index: usize) -> Option<&str> {
+        self.choices.get(index)?.hint.as_deref()
+    }
 }
 
 fn draw_as<P: Param>(ui: &mut Ui, param: &P, kind: Kind, a: &Args) -> Response {
     match a.render {
-        ParamRenderType::Text if kind == Kind::Choice => render_choice_list(
+        ParamRenderType::Text if kind == Kind::Choice => choice_list(
             ui,
             a.name,
-            &param_choices(param),
+            &a.choices(param),
+            |i| a.hint(i),
             param,
             a.setter,
             a.dimension,
@@ -234,8 +256,11 @@ fn draw_as<P: Param>(ui: &mut Ui, param: &P, kind: Kind, a: &Args) -> Response {
         },
         ParamRenderType::DoubleSwitch => {
             if has_two_values(param, a) {
-                let left = param.normalized_value_to_string(0.0, false);
-                let right = param.normalized_value_to_string(1.0, false);
+                let text = |i: usize| match a.choices.get(i) {
+                    Some(choice) => choice.text.clone(),
+                    None => param.normalized_value_to_string(i as f32, false),
+                };
+                let (left, right) = (text(0), text(1));
                 return render_switch_double(
                     ui,
                     a.name,
@@ -268,10 +293,11 @@ fn draw_as<P: Param>(ui: &mut Ui, param: &P, kind: Kind, a: &Args) -> Response {
         ParamRenderType::SliderHorizontal => slider(ui, param, kind, a),
         ParamRenderType::Segmented => {
             if param.step_count().is_some() {
-                return render_switch_segmented(
+                return switch_segmented(
                     ui,
                     a.name,
-                    &param_choices(param),
+                    &a.choices(param),
+                    |i| a.hint(i),
                     param,
                     a.setter,
                     a.label_mode,

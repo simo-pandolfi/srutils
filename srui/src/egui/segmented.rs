@@ -57,6 +57,34 @@ pub fn render_switch_segmented<P: Param>(
     style: &SwitchStyle,
     dimension: WidgetDimension,
 ) -> Response {
+    switch_segmented(
+        ui,
+        label,
+        choices,
+        |_| None,
+        param,
+        setter,
+        label_mode,
+        widget_width,
+        style,
+        dimension,
+    )
+}
+
+/// [`render_switch_segmented`] with what the pointer says of a choice, by its index.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn switch_segmented<'a, P: Param>(
+    ui: &mut Ui,
+    label: &str,
+    choices: &[(usize, String)],
+    hint: impl Fn(usize) -> Option<&'a str>,
+    param: &P,
+    setter: &ParamSetter,
+    label_mode: RenderableLabelMode,
+    widget_width: f32,
+    style: &SwitchStyle,
+    dimension: WidgetDimension,
+) -> Response {
     let before = param.unmodulated_normalized_value();
     let text = &style.text_metrics;
     let m = &style.single_metrics;
@@ -109,8 +137,9 @@ pub fn render_switch_segmented<P: Param>(
                     response.hovered(),
                     style,
                 );
+                let hint = hint(*index).map(|h| format!("\n{h}")).unwrap_or_default();
                 response.on_hover_text_at_pointer(format!(
-                    "{}: {text}\n\nClick: select\nDouble-click: default",
+                    "{}: {text}{hint}\n\nClick: select\nDouble-click: default",
                     param.name()
                 ));
             }

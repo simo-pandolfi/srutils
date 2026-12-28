@@ -46,7 +46,7 @@ pub enum RenderableLabelMode {
 
 /// Size of a widget in its row (srsynth `WidgetDimension`, without its
 /// `ModPatch` variant: the palette is the widget's
-/// [`ThemeRole`](crate::egui::theme::ThemeRole), 03/D24-B).
+/// [`ThemeRole`], 03/D24-B).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum WidgetDimension {
     #[default]
@@ -54,6 +54,46 @@ pub enum WidgetDimension {
     /// Fits a compact row next to a knob.
     Compact,
 }
+
+/// Color role of a widget (03/D24-B; srsynth `ThemeModuleCategory`).
+///
+/// In a layout file: `role = "Modulation"`. The terminal does not use it.
+///
+/// Also the index of the per-role arrays (`Theme::categories`,
+/// `SlotColors::categories`, `SlotStyle::widget_styles`): the discriminants
+/// are `0..COUNT` in declaration order, checked at compile time below. Not
+/// exhaustive: a role can be added without breaking the users of the crate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[non_exhaustive]
+pub enum ThemeRole {
+    /// Ordinary parameters (srsynth audio, control and effect modules).
+    #[default]
+    Main,
+    /// Modulation amounts (srsynth mod patch).
+    Modulation,
+}
+
+impl ThemeRole {
+    /// Number of roles: the length of every per-role array.
+    pub const COUNT: usize = 2;
+
+    /// Every role, in index order.
+    pub const ALL: [ThemeRole; Self::COUNT] = [ThemeRole::Main, ThemeRole::Modulation];
+
+    /// Index of the role in the per-role arrays.
+    pub const fn index(self) -> usize {
+        self as usize
+    }
+}
+
+// `ALL` lists the roles in discriminant order: `ALL[i].index() == i`.
+const _: () = {
+    let mut i = 0;
+    while i < ThemeRole::COUNT {
+        assert!(ThemeRole::ALL[i].index() == i);
+        i += 1;
+    }
+};
 
 /// How a parameter is drawn. The names of srsynth's `ParamRenderType`; only
 /// the kinds srui draws today (03/D33-A).

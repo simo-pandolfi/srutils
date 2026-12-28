@@ -28,6 +28,10 @@ Development tags are pre-release tags `v0.1.0-dev.N`.
 
 ### Added
 
+- Layout files (srsynth plan 04, D20): `choice_labels` and `choice_hints`, the texts of the choices of a parameter and
+  what the pointer says of them, by its id, with or without the instance number; `role = "Modulation"` on a `Param`, its
+  color role. `ParamView` has `choices` and `role`; `LayoutIssue` reports the texts of choices that do not exist.
+  `ThemeRole` is in `srui::ui`; `srui::egui::theme::ThemeRole` still works.
 - `srmidi::ports` (plan 03, D44, C1; feature `ports`, midir 0.11): all the MIDI inputs of the computer at once, each
   with its name; `srmidi::Message` reads their notes and control changes.
 - `srmidi` (plan 03, D44-C): control changes to parameters by key, from a TOML file, with soft takeover. The source of

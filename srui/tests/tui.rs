@@ -271,3 +271,33 @@ fn keys_write_inside_a_gesture() {
     assert_eq!(recorder.calls().len(), calls);
     assert!(recorder.violations().is_empty());
 }
+
+#[test]
+fn the_choices_have_the_texts_of_the_layout() {
+    let table = NiceParamTable::new(root()).unwrap();
+    let view = view_of(
+        &table,
+        r#"
+        [choice_labels."voice.shape"]
+        Saw = "/|"
+        [choice_labels."voice.on"]
+        On = "Go"
+        [[slots]]
+        name = "a"
+        title = "A"
+        items = [
+            { type = "Param", param = "voice.shape", render = "Segmented" },
+            { type = "Param", param = "voice.shape", label = "Text" },
+            { type = "Param", param = "voice.on", render = "DoubleSwitch" },
+        ]
+        [[views]]
+        name = "Main"
+        slots = ["a"]
+        "#,
+    );
+    let screen = lines(&draw(&table, &view, &Focus::new(&view), 50, 8)).join("\n");
+    assert!(screen.contains("Sine /| Square"), "{screen}");
+    // Also in the title, for the parameter in focus.
+    assert_eq!(screen.matches("/|").count(), 3, "{screen}");
+    assert!(screen.contains("Off [■  ] Go"), "{screen}");
+}

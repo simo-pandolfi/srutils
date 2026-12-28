@@ -203,3 +203,27 @@ fn a_view_has_the_colors_of_its_theme() {
         }
     }
 }
+
+#[test]
+fn a_parameter_has_the_colors_of_its_role() {
+    let _turn = take_turn();
+    let slider = r#"render = "SliderVertical""#;
+    let modulation = PLAIN.replace(slider, &format!(r#"{slider}, role = "Modulation""#));
+    for kind in [ThemeKind::Dark, ThemeKind::Light] {
+        let theme = Theme::from_kind(kind);
+        for (toml, role) in [
+            (PLAIN, ThemeRole::Main),
+            (modulation.as_str(), ThemeRole::Modulation),
+        ] {
+            let image = window(toml, kind, vec2(600.0, 300.0), 1.0)
+                .render()
+                .unwrap();
+            let [r, g, b, _] = image.get_pixel(149, 110).0;
+            let (drawn, fill) = (
+                Color32::from_rgb(r, g, b),
+                theme.category(role).slider.fill_normal,
+            );
+            assert!(near(drawn, fill), "{kind:?} {role:?}: {drawn:?} {fill:?}");
+        }
+    }
+}

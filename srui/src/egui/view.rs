@@ -33,7 +33,7 @@ use super::slot_colors::SlotColors;
 use super::slot_layout::SlotLayout;
 use super::slot_metrics::SlotMetrics;
 use super::slot_style::SlotStyle;
-use super::theme::{Theme, ThemeRole};
+use super::theme::Theme;
 use crate::ui::WidgetDimension;
 use crate::ui::flow::{Cluster, Section, pack, sections};
 use crate::ui::view::{Item, ParamView, Slot, SlotContent, View};
@@ -433,7 +433,7 @@ impl<C: FnMut(&mut Ui, &str, &SlotStyle)> Pen<'_, C> {
 
 impl<C> Pen<'_, C> {
     fn param(&self, ui: &mut Ui, p: &ParamView, width: f32, dimension: WidgetDimension) {
-        let widgets = self.style.widgets(ThemeRole::Main);
+        let widgets = self.style.widgets(p.role);
         render_param_view(ui, self.table, p, self.setter, widgets, width, dimension);
     }
 }

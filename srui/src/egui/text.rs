@@ -390,6 +390,34 @@ pub fn render_choice_list<P: Param>(
     width: f32,
     style: &TextParamStyle,
 ) -> Response {
+    choice_list(
+        ui,
+        label,
+        choices,
+        |_| None,
+        param,
+        setter,
+        dimension,
+        label_mode,
+        width,
+        style,
+    )
+}
+
+/// [`render_choice_list`] with what the pointer says of a choice, by its index.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn choice_list<'a, P: Param>(
+    ui: &mut Ui,
+    label: &str,
+    choices: &[(usize, String)],
+    hint: impl Fn(usize) -> Option<&'a str>,
+    param: &P,
+    setter: &ParamSetter,
+    dimension: WidgetDimension,
+    label_mode: RenderableLabelMode,
+    width: f32,
+    style: &TextParamStyle,
+) -> Response {
     let font_size = style.combo_font_size;
     let before = param.unmodulated_normalized_value();
     let mut response = ui
@@ -418,7 +446,11 @@ pub fn render_choice_list<P: Param>(
                     .show_ui(ui, |ui| {
                         for (i, text) in choices {
                             let text = RichText::new(text).size(font_size);
-                            if ui.selectable_label(*i == current, text).clicked() {
+                            let mut row = ui.selectable_label(*i == current, text);
+                            if let Some(hint) = hint(*i) {
+                                row = row.on_hover_text_at_pointer(hint);
+                            }
+                            if row.clicked() {
                                 set_once(param, setter, choice_normalized(*i, steps));
                             }
                         }
