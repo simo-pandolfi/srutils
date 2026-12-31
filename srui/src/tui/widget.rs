@@ -84,6 +84,9 @@ fn after(area: Rect, n: u16) -> Rect {
 
 /// The value of `p`, as short as in the GUI.
 pub(super) fn value_text(params: &impl ParamReader, p: &ParamView) -> String {
+    if let Some(text) = &p.value_text {
+        return text.clone();
+    }
     if p.choices.is_empty() {
         return short_value(params.text(p.param));
     }

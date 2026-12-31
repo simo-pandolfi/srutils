@@ -29,7 +29,7 @@ use nice_plug::params::{BoolParam, Param};
 use nice_plug::prelude::ParamSetter;
 
 use super::gesture::{reset, set_once, snapped};
-use super::label::{format_param_value, render_label_with_margin};
+use super::label::{render_label_with_margin, shown_value};
 use super::slot_style::{SwitchStyle, TextParamStyle};
 use super::switch::render_switch_single;
 use crate::ui::{RenderableLabelMode, WidgetDimension};
@@ -135,9 +135,38 @@ pub fn render_text_number_with_bool<P: Param>(
     style: &TextParamStyle,
     switch_style: &SwitchStyle,
 ) -> Response {
+    text_number_with_bool(
+        ui,
+        label,
+        param,
+        enable,
+        setter,
+        dimension,
+        label_mode,
+        width,
+        None,
+        style,
+        switch_style,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn text_number_with_bool<P: Param>(
+    ui: &mut Ui,
+    label: &str,
+    param: &P,
+    enable: &BoolParam,
+    setter: &ParamSetter,
+    dimension: WidgetDimension,
+    label_mode: RenderableLabelMode,
+    width: f32,
+    value_text: Option<&str>,
+    style: &TextParamStyle,
+    switch_style: &SwitchStyle,
+) -> Response {
     if label_mode != RenderableLabelMode::Left {
-        return render_text_number(
-            ui, label, param, setter, dimension, label_mode, width, style,
+        return text_number(
+            ui, label, param, setter, dimension, label_mode, width, value_text, style,
         );
     }
     ui.horizontal(|ui| {
@@ -154,7 +183,7 @@ pub fn render_text_number_with_bool<P: Param>(
         ui.add_space(m.param_gap);
         // The button, its gap and the space egui puts after it.
         let used = m.button_min_width + m.param_gap + ui.spacing().item_spacing.x;
-        render_text_number(
+        text_number(
             ui,
             label,
             param,
@@ -162,6 +191,7 @@ pub fn render_text_number_with_bool<P: Param>(
             dimension,
             RenderableLabelMode::Hidden,
             width - used,
+            value_text,
             style,
         )
     })
@@ -194,6 +224,23 @@ pub fn render_text_number<P: Param>(
     width: f32,
     style: &TextParamStyle,
 ) -> Response {
+    text_number(
+        ui, label, param, setter, dimension, label_mode, width, None, style,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn text_number<P: Param>(
+    ui: &mut Ui,
+    label: &str,
+    param: &P,
+    setter: &ParamSetter,
+    dimension: WidgetDimension,
+    label_mode: RenderableLabelMode,
+    width: f32,
+    value_text: Option<&str>,
+    style: &TextParamStyle,
+) -> Response {
     let before = param.unmodulated_normalized_value();
     let mut row = ui
         .horizontal(|ui| {
@@ -211,7 +258,7 @@ pub fn render_text_number<P: Param>(
             if step_button(ui, "−", button, compact, style).clicked() {
                 set_once(param, setter, stepped(param, false, fine));
             }
-            value_field(ui, param, setter, width, button, style);
+            value_field(ui, param, setter, width, button, value_text, style);
             if step_button(ui, "+", button, compact, style).clicked() {
                 set_once(param, setter, stepped(param, true, fine));
             }
@@ -253,21 +300,23 @@ fn step_button(
     ui.add(Button::new(text))
 }
 
-fn value_text<P: Param>(param: &P) -> String {
-    let text = format_param_value(param);
-    if param.step_count().is_none() {
+fn number_text<P: Param>(param: &P, value_text: Option<&str>) -> String {
+    let text = shown_value(param, value_text);
+    if value_text.is_none() && param.step_count().is_none() {
         pad_decimals(text, 2)
     } else {
         text
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn value_field<P: Param>(
     ui: &mut Ui,
     param: &P,
     setter: &ParamSetter,
     width: f32,
     button: f32,
+    value_text: Option<&str>,
     style: &TextParamStyle,
 ) {
     let font_size = style.text_metrics.label_font_size;
@@ -277,7 +326,7 @@ fn value_field<P: Param>(
     };
     let text_width = ui
         .painter()
-        .layout_no_wrap(value_text(param), font, Color32::WHITE)
+        .layout_no_wrap(number_text(param, value_text), font, Color32::WHITE)
         .size()
         .x;
     let room = width - 2.0 * (button + ui.spacing().item_spacing.x);
@@ -300,7 +349,7 @@ fn value_field<P: Param>(
     ui.put(
         rect,
         Label::new(
-            RichText::new(value_text(param))
+            RichText::new(number_text(param, value_text))
                 .size(font_size)
                 .color(style.value_color),
         )

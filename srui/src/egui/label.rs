@@ -83,3 +83,10 @@ pub fn render_label_with_margin(
 pub fn format_param_value<P: Param>(param: &P) -> String {
     short_value(param.to_string())
 }
+
+/// `text`, the one of the project
+/// ([`ParamView::value_text`](crate::ui::view::ParamView::value_text)), or
+/// [`format_param_value`].
+pub(super) fn shown_value<P: Param>(param: &P, text: Option<&str>) -> String {
+    text.map_or_else(|| format_param_value(param), str::to_string)
+}

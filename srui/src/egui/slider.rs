@@ -33,7 +33,7 @@ use nice_plug::params::{BoolParam, Param};
 use nice_plug::prelude::ParamSetter;
 
 use super::gesture;
-use super::label::{format_param_value, render_label_with_margin};
+use super::label::{render_label_with_margin, shown_value};
 use super::slot_colors::SliderColors;
 use super::slot_metrics::SliderMetrics;
 use super::slot_style::SliderStyle;
@@ -223,12 +223,21 @@ pub fn render_slider_horizontal<P: Param>(
     style: &SliderStyle,
 ) -> Response {
     labelled(ui, label, label_mode, dimension, style, |ui| {
-        slider_core(ui, param, None, setter, style, slider_width, is_bipolar)
+        slider_core(
+            ui,
+            param,
+            None,
+            setter,
+            style,
+            slider_width,
+            is_bipolar,
+            None,
+        )
     })
 }
 
 /// `[margin][label]`, the slider, `[margin]`.
-fn labelled(
+pub(super) fn labelled(
     ui: &mut Ui,
     label: &str,
     label_mode: RenderableLabelMode,
@@ -279,7 +288,16 @@ pub fn render_slider_horizontal_with_bool<P: Param>(
 ) -> Response {
     let enable = Some(enable);
     labelled(ui, label, label_mode, dimension, style, |ui| {
-        slider_core(ui, param, enable, setter, style, slider_width, is_bipolar)
+        slider_core(
+            ui,
+            param,
+            enable,
+            setter,
+            style,
+            slider_width,
+            is_bipolar,
+            None,
+        )
     })
 }
 
@@ -293,7 +311,7 @@ pub fn render_slider_horizontal_core<P: Param>(
     width: f32,
     bipolar: bool,
 ) -> Response {
-    slider_core(ui, param, None, setter, style, width, bipolar)
+    slider_core(ui, param, None, setter, style, width, bipolar, None)
 }
 
 /// Colors of the track and of the fill.
@@ -332,6 +350,7 @@ pub(super) fn drag_multiplier(ui: &Ui, m: &SliderMetrics) -> f32 {
 }
 
 /// The slider alone, with or without its enable parameter.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn slider_core<P: Param>(
     ui: &mut Ui,
     param: &P,
@@ -340,6 +359,7 @@ pub(crate) fn slider_core<P: Param>(
     style: &SliderStyle,
     width: f32,
     bipolar: bool,
+    value_text: Option<&str>,
 ) -> Response {
     let c = &style.colors;
     let m = &style.hslider_metrics;
@@ -469,7 +489,7 @@ pub(crate) fn slider_core<P: Param>(
     let text_rect = painter.text(
         anchor,
         align,
-        format_param_value(param),
+        shown_value(param, value_text),
         FontId::proportional(m.value_font_size),
         color,
     );

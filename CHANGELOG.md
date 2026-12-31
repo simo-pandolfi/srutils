@@ -8,6 +8,7 @@ Development tags are pre-release tags `v0.1.0-dev.N`.
 
 ### Changed
 
+- Knobs: a value wider than the cell stays inside the slot, it was cut at the edge.
 - The repository is public. README: the current development tag, no instructions for a private repository;
   new description of `srui`.
 - Compact rows of `render_text_number`: the `−` and `+` buttons are in line with the value.
@@ -28,6 +29,12 @@ Development tags are pre-release tags `v0.1.0-dev.N`.
 
 ### Added
 
+- Layout files: `choice_tables`, texts of choices with a name, shared by several parameters:
+  `"vco.note" = "notes"` in `choice_labels` or `choice_hints` instead of a table. `Layout::choice_label` and
+  `choice_hint` find the text of a choice, for what a project draws by itself. **Breaking**: the values of
+  `ChoiceTexts` are `ChoiceSource`; the files written before do not change.
+- `ParamView::value_text`: the text of a value written by the project, in egui and in a terminal. The host keeps the
+  one of the parameter.
 - Layout files (srsynth plan 04, D20): `choice_labels` and `choice_hints`, the texts of the choices of a parameter and
   what the pointer says of them, by its id, with or without the instance number; `role = "Modulation"` on a `Param`, its
   color role. `ParamView` has `choices` and `role`; `LayoutIssue` reports the texts of choices that do not exist.

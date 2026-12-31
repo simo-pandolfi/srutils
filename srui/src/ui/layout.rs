@@ -45,6 +45,18 @@
 //! Soft = "Louder at low velocities"
 //! ```
 //!
+//! Texts that several parameters share are in a table with a name of its own:
+//!
+//! ```toml
+//! [choice_tables.notes]
+//! C = "Do"
+//! Cs = "Do #"
+//!
+//! [choice_labels]
+//! "vco.note" = "notes"
+//! "drone.note" = "notes"
+//! ```
+//!
 //! A choice that is not there keeps the text of the parameter. The quotes
 //! around the id are needed.
 //!
@@ -76,10 +88,24 @@ use srparams::ParamKey;
 
 use super::{ParamRenderType, RenderableLabelMode, ThemeRole};
 
-/// Texts for the choices of some parameters: by parameter, then by the text the
-/// parameter itself gives to the choice. A key without an instance number is
+/// Texts by choice: the key is the text the parameter itself gives to it.
+pub type ChoiceTable = BTreeMap<String, String>;
+
+/// Texts for the choices of some parameters. A key without an instance number is
 /// for every instance of its module.
-pub type ChoiceTexts = BTreeMap<ParamKey, BTreeMap<String, String>>;
+pub type ChoiceTexts = BTreeMap<ParamKey, ChoiceSource>;
+
+/// Where the texts of the choices of a parameter are: in the file a table, or
+/// the name of one of [`Layout::choice_tables`].
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ChoiceSource {
+    /// Name of a shared table.
+    pub table: Option<String>,
+    /// Texts of this parameter only: they win over those of `table`. Both are
+    /// there when the user's file changes some texts of a shared table for one
+    /// parameter.
+    pub texts: ChoiceTable,
+}
 
 /// Slots and views, as written in the file.
 #[derive(Debug, Clone, PartialEq, Default, Deserialize)]
@@ -91,6 +117,9 @@ pub struct Layout {
     pub slots: Vec<SlotDef>,
     #[serde(default)]
     pub views: Vec<ViewDef>,
+    /// Texts shared by several parameters, by name.
+    #[serde(default)]
+    pub choice_tables: BTreeMap<String, ChoiceTable>,
     /// Shown instead of the parameter's own texts.
     #[serde(default, deserialize_with = "choice_texts")]
     pub choice_labels: ChoiceTexts,
@@ -277,28 +306,37 @@ fn key<'de, D: Deserializer<'de>>(d: D) -> Result<Option<ParamKey>, D::Error> {
         .map_err(|e| serde::de::Error::custom(format!("parameter \"{id}\": {e}")))
 }
 
+/// A [`ChoiceSource`] as it is written.
+#[derive(Deserialize)]
+#[serde(
+    untagged,
+    expecting = "expected a table of texts or the name of one of `choice_tables`"
+)]
+enum RawChoiceSource {
+    Table(String),
+    Texts(ChoiceTable),
+}
+
+impl From<RawChoiceSource> for ChoiceSource {
+    fn from(raw: RawChoiceSource) -> Self {
+        match raw {
+            RawChoiceSource::Table(name) => Self {
+                table: Some(name),
+                texts: ChoiceTable::new(),
+            },
+            RawChoiceSource::Texts(texts) => Self { table: None, texts },
+        }
+    }
+}
+
 fn choice_texts<'de, D: Deserializer<'de>>(d: D) -> Result<ChoiceTexts, D::Error> {
-    BTreeMap::<String, BTreeMap<String, String>>::deserialize(d)?
+    BTreeMap::<String, RawChoiceSource>::deserialize(d)?
         .into_iter()
-        .map(|(id, texts)| match ParamKey::parse(&id) {
-            Ok(key) => Ok((key, texts)),
+        .map(|(id, source)| match ParamKey::parse(&id) {
+            Ok(key) => Ok((key, source.into())),
             Err(e) => Err(serde::de::Error::custom(format!("parameter \"{id}\": {e}"))),
         })
         .collect()
-}
-
-/// The text for `choice` of `param`: that of its instance, or the one for every
-/// instance.
-pub(super) fn choice_text<'a>(
-    texts: &'a ChoiceTexts,
-    param: &ParamKey,
-    choice: &str,
-) -> Option<&'a String> {
-    let of = |key: &ParamKey| texts.get(key)?.get(choice);
-    of(param).or_else(|| {
-        let every = ParamKey::new(param.module(), 0, param.name()).ok()?;
-        of(&every)
-    })
 }
 
 fn items<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<ItemDef>, D::Error> {
@@ -407,7 +445,8 @@ impl Layout {
     /// Changes of `user` over this layout (srsynth's rules): a slot replaces
     /// the one with its name, or is added; the views, if it has any, replace
     /// all of them; the default view, if given, replaces this one; the text of
-    /// a choice replaces the one of the same choice and key.
+    /// a choice replaces the one of the same choice and key, or of the same choice
+    /// and shared table; the name of a table replaces all the texts of its key.
     pub fn merge(&mut self, user: Layout) {
         for slot in user.slots {
             match self.slots.iter_mut().find(|s| s.name == slot.name) {
@@ -425,10 +464,46 @@ impl Layout {
             (&mut self.choice_labels, user.choice_labels),
             (&mut self.choice_hints, user.choice_hints),
         ] {
-            for (key, texts) in user {
-                mine.entry(key).or_default().extend(texts);
+            for (key, source) in user {
+                let mine = mine.entry(key).or_default();
+                if source.table.is_some() {
+                    *mine = source;
+                } else {
+                    mine.texts.extend(source.texts);
+                }
             }
         }
+        for (name, texts) in user.choice_tables {
+            self.choice_tables.entry(name).or_default().extend(texts);
+        }
+    }
+
+    /// The text of [`choice_labels`](Self::choice_labels) for `choice` of
+    /// `param`, if the layout has one: that of its instance, or the one for every
+    /// instance. For what a project draws by itself.
+    pub fn choice_label(&self, param: &ParamKey, choice: &str) -> Option<&str> {
+        self.choice_text(&self.choice_labels, param, choice)
+    }
+
+    /// As [`choice_label`](Self::choice_label), for
+    /// [`choice_hints`](Self::choice_hints).
+    pub fn choice_hint(&self, param: &ParamKey, choice: &str) -> Option<&str> {
+        self.choice_text(&self.choice_hints, param, choice)
+    }
+
+    fn choice_text<'a>(
+        &'a self,
+        texts: &'a ChoiceTexts,
+        param: &ParamKey,
+        choice: &str,
+    ) -> Option<&'a str> {
+        let of = |key: &ParamKey| {
+            let source = texts.get(key)?;
+            let shared = || self.choice_tables.get(source.table.as_ref()?)?.get(choice);
+            source.texts.get(choice).or_else(shared)
+        };
+        let every = || of(&ParamKey::new(param.module(), 0, param.name()).ok()?);
+        of(param).or_else(every).map(String::as_str)
     }
 
     pub fn slot(&self, name: &str) -> Option<&SlotDef> {

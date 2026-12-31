@@ -15,15 +15,11 @@ use srparams::{ParamReader, ParamRef};
 use crate::egui::gesture::is_bipolar;
 use crate::egui::knob::{KnobSize, knob};
 use crate::egui::segmented::switch_segmented;
-use crate::egui::slider::{
-    render_slider_horizontal, render_slider_horizontal_with_bool, slider_core,
-};
+use crate::egui::slider::{labelled, slider_core};
 use crate::egui::slider_vertical::slider_vertical;
 use crate::egui::slot_style::CategoryWidgetStyles;
 use crate::egui::switch::{render_switch_double, render_switch_led};
-use crate::egui::text::{
-    choice_list, param_choices, render_text_number, render_text_number_with_bool,
-};
+use crate::egui::text::{choice_list, param_choices, text_number, text_number_with_bool};
 use crate::ui::view::{ChoiceView, ParamView};
 use crate::ui::{ParamRenderType, RenderableLabelMode, WidgetDimension};
 
@@ -78,6 +74,7 @@ pub fn render_param(
         dimension,
         label_mode,
         choices: &[],
+        value_text: None,
     };
     draw(ui, table.param(p), &args)
 }
@@ -124,6 +121,7 @@ pub fn render_param_with_bool(
         dimension,
         label_mode,
         choices: &[],
+        value_text: None,
     };
     draw(ui, table.param(p), &args)
 }
@@ -156,6 +154,7 @@ pub fn render_param_view(
         dimension,
         label_mode: p.label_mode,
         choices: &p.choices,
+        value_text: p.value_text.as_deref(),
     };
     draw(ui, table.param(p.param), &args)
 }
@@ -199,6 +198,8 @@ struct Args<'a> {
     label_mode: RenderableLabelMode,
     /// Those of the layout; empty for the parameter's own.
     choices: &'a [ChoiceView],
+    /// Instead of the parameter's own text.
+    value_text: Option<&'a str>,
 }
 
 impl Args<'_> {
@@ -231,7 +232,7 @@ fn draw_as<P: Param>(ui: &mut Ui, param: &P, kind: Kind, a: &Args) -> Response {
             &a.widgets.text,
         ),
         ParamRenderType::Text => match a.enable {
-            Some(enable) => render_text_number_with_bool(
+            Some(enable) => text_number_with_bool(
                 ui,
                 a.name,
                 param,
@@ -240,10 +241,11 @@ fn draw_as<P: Param>(ui: &mut Ui, param: &P, kind: Kind, a: &Args) -> Response {
                 a.dimension,
                 a.label_mode,
                 a.width,
+                a.value_text,
                 &a.widgets.text,
                 &a.widgets.switch,
             ),
-            None => render_text_number(
+            None => text_number(
                 ui,
                 a.name,
                 param,
@@ -251,6 +253,7 @@ fn draw_as<P: Param>(ui: &mut Ui, param: &P, kind: Kind, a: &Args) -> Response {
                 a.dimension,
                 a.label_mode,
                 a.width,
+                a.value_text,
                 &a.widgets.text,
             ),
         },
@@ -321,6 +324,7 @@ fn draw_as<P: Param>(ui: &mut Ui, param: &P, kind: Kind, a: &Args) -> Response {
             kind == Kind::Number { bipolar: true },
             a.label_mode,
             a.width,
+            a.value_text,
             &a.widgets.slider,
         ),
     }
@@ -340,34 +344,22 @@ fn has_two_values<P: Param>(param: &P, a: &Args) -> bool {
 fn slider<P: Param>(ui: &mut Ui, param: &P, kind: Kind, a: &Args) -> Response {
     let bipolar = kind == Kind::Number { bipolar: true };
     let style = &a.widgets.slider;
+    let core = |ui: &mut Ui| {
+        slider_core(
+            ui,
+            param,
+            a.enable,
+            a.setter,
+            style,
+            a.width,
+            bipolar,
+            a.value_text,
+        )
+    };
     if a.label_mode == RenderableLabelMode::Hidden {
-        return slider_core(ui, param, a.enable, a.setter, style, a.width, bipolar);
+        return core(ui);
     }
-    match a.enable {
-        Some(enable) => render_slider_horizontal_with_bool(
-            ui,
-            a.name,
-            param,
-            enable,
-            a.setter,
-            a.dimension,
-            bipolar,
-            a.label_mode,
-            a.width,
-            style,
-        ),
-        None => render_slider_horizontal(
-            ui,
-            a.name,
-            param,
-            a.setter,
-            a.dimension,
-            bipolar,
-            a.label_mode,
-            a.width,
-            style,
-        ),
-    }
+    labelled(ui, a.name, a.label_mode, a.dimension, style, core)
 }
 
 fn draw_knob<P: Param>(ui: &mut Ui, param: &P, size: KnobSize, kind: Kind, a: &Args) -> Response {
@@ -381,6 +373,7 @@ fn draw_knob<P: Param>(ui: &mut Ui, param: &P, size: KnobSize, kind: Kind, a: &A
         kind == Kind::Number { bipolar: true },
         a.label_mode,
         a.width,
+        a.value_text,
         &a.widgets.knob,
     )
 }

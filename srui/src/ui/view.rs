@@ -16,11 +16,12 @@
 //! those of the whole layout: a test of the project asserts that its own
 //! layout has none.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use srparams::{ParamKey, ParamKind, ParamReader, ParamRef};
 
-use super::layout::{ItemDef, Layout, ParamDef, SlotDef, ViewDef, choice_text};
+use super::layout::{ItemDef, Layout, ParamDef, SlotDef, ViewDef};
 use super::{ParamRenderType, RenderableLabelMode, ThemeRole};
 
 /// A view ready to be drawn.
@@ -92,6 +93,10 @@ pub struct ParamView {
     /// The choices by index, if the layout has texts for some of them; empty
     /// for those of the parameter itself.
     pub choices: Vec<ChoiceView>,
+    /// Shown as the value of a knob, of a slider or of a number, instead of the
+    /// text of the parameter, that stays the one of the host. Never from the
+    /// layout: a project that wants it writes it before drawing, at every frame.
+    pub value_text: Option<String>,
 }
 
 /// A choice of a parameter whose texts are in the layout.
@@ -160,6 +165,18 @@ pub enum LayoutIssue {
         param: ParamKey,
         choice: String,
     },
+    /// `choice_labels` or `choice_hints` of a parameter ask for a table that is
+    /// not in `choice_tables`.
+    UnknownTable {
+        param: ParamKey,
+        table: String,
+    },
+    /// A text of a shared table for a choice that none of the parameters with
+    /// that table has.
+    UnknownTableChoice {
+        table: String,
+        choice: String,
+    },
     /// A custom slot or item the project does not draw ([`Layout::check`]
     /// only).
     UnknownCustom {
@@ -202,6 +219,18 @@ impl fmt::Display for LayoutIssue {
             }
             Self::UnknownChoice { param, choice } => {
                 write!(f, "choice texts: \"{param}\" has no choice \"{choice}\"")
+            }
+            Self::UnknownTable { param, table } => {
+                write!(
+                    f,
+                    "choice texts: \"{param}\": there is no table \"{table}\""
+                )
+            }
+            Self::UnknownTableChoice { table, choice } => {
+                write!(
+                    f,
+                    "choice texts: no parameter with the table \"{table}\" has the choice \"{choice}\""
+                )
             }
             Self::UnknownCustom { slot, name } => {
                 write!(f, "slot \"{slot}\": nobody draws \"{name}\"")
@@ -316,7 +345,9 @@ impl Layout {
 
     /// Reports the texts of choices that do not exist.
     fn check_choices(&self, params: &impl ParamReader, issues: &mut Vec<LayoutIssue>) {
-        for (key, texts) in self.choice_labels.iter().chain(&self.choice_hints) {
+        // The choices of the parameters of each shared table in use.
+        let mut shared: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
+        for (key, source) in self.choice_labels.iter().chain(&self.choice_hints) {
             // A key for every instance: the first one speaks for all.
             let first = || params.find(&ParamKey::new(key.module(), 1, key.name()).ok()?);
             let found = params
@@ -328,9 +359,28 @@ impl Layout {
                 issues.push(LayoutIssue::NoChoices { param });
                 continue;
             }
-            for choice in texts.keys().filter(|c| !choices.contains(c)) {
+            for choice in source.texts.keys().filter(|c| !choices.contains(c)) {
                 issues.push(LayoutIssue::UnknownChoice {
                     param: key.clone(),
+                    choice: choice.clone(),
+                });
+            }
+            match &source.table {
+                Some(table) if self.choice_tables.contains_key(table) => {
+                    shared.entry(table).or_default().extend(choices);
+                }
+                Some(table) => issues.push(LayoutIssue::UnknownTable {
+                    param: key.clone(),
+                    table: table.clone(),
+                }),
+                None => {}
+            }
+        }
+        for (table, choices) in shared {
+            let texts = self.choice_tables[table].keys();
+            for choice in texts.filter(|c| !choices.contains(*c)) {
+                issues.push(LayoutIssue::UnknownTableChoice {
+                    table: table.to_string(),
                     choice: choice.clone(),
                 });
             }
@@ -348,8 +398,8 @@ impl Layout {
         let choices = own_choices(params, param)
             .into_iter()
             .map(|own| {
-                let label = choice_text(&self.choice_labels, key, &own).cloned();
-                let hint = choice_text(&self.choice_hints, key, &own).cloned();
+                let label = self.choice_label(key, &own).map(str::to_string);
+                let hint = self.choice_hint(key, &own).map(str::to_string);
                 any |= label.is_some() || hint.is_some();
                 let text = label.unwrap_or(own);
                 ChoiceView { text, hint }
@@ -477,5 +527,6 @@ fn resolve_param(
         label_mode: def.label_mode,
         role: def.role,
         choices: layout.choices(&def.param, param, params),
+        value_text: None,
     })
 }

@@ -13,9 +13,10 @@ use nice_plug::context::gui::GuiContext;
 use nice_plug::prelude::*;
 use srparams::nice::NiceParamTable;
 use srparams::{ParamReader, ParamRef, SrParams, StaticKey};
-use srui::egui::param::render_param;
+use srui::egui::param::{render_param, render_param_view};
 use srui::egui::slot_style::SlotStyle;
 use srui::egui::theme::{Theme, ThemeRole};
+use srui::ui::view::ParamView;
 use srui::ui::{ParamItem, ParamRenderType, RenderableLabelMode, WidgetDimension};
 use srui_testkit::{Call, Driver, Recorder};
 
@@ -165,4 +166,121 @@ fn item_keys_are_constants() {
     const KEY: StaticKey = Root::SEQ.param(Seq::RHYTHM);
     assert_eq!(ITEMS[2].key, KEY);
     assert_eq!(KEY.to_id(), "seq.rhythm");
+}
+
+/// The text that the project writes for a value, with every way to draw a
+/// number; without it, the parameter's own.
+#[test]
+fn a_value_has_the_text_of_the_project() {
+    let table = NiceParamTable::new(Arc::new(root())).unwrap();
+    let param = table.get(&Root::SEQ.param(Seq::TEMPO).to_key()).unwrap();
+    let on = table.get(&Root::SEQ.param(Seq::ON).to_key()).unwrap();
+    let gui = GuiContext::new(Arc::new(Recorder::default()));
+    let setter = gui.param_setter();
+    let style = SlotStyle::from_theme(&Theme::dark(), 300.0);
+    let texts = |p: &ParamView| {
+        let raw = egui::RawInput::default();
+        let out = egui::Context::default().run_ui(raw, |ui| {
+            let widgets = style.widgets(ThemeRole::Main);
+            render_param_view(
+                ui,
+                &table,
+                p,
+                &setter,
+                widgets,
+                WIDTH,
+                WidgetDimension::Regular,
+            );
+        });
+        let mut texts = Vec::new();
+        for shape in &out.shapes {
+            if let egui::Shape::Text(t) = &shape.shape {
+                texts.push(t.galley.text().to_string());
+            }
+        }
+        out.drop_without_applying_deltas();
+        texts
+    };
+    for render in [
+        ParamRenderType::Text,
+        ParamRenderType::SliderHorizontal,
+        ParamRenderType::SliderVertical,
+        ParamRenderType::KnobMedium,
+    ] {
+        for enable in [None, Some(on)] {
+            for label_mode in [RenderableLabelMode::Left, RenderableLabelMode::Hidden] {
+                let mut p = ParamView {
+                    param,
+                    enable,
+                    render,
+                    label: "Tempo".to_string(),
+                    label_mode,
+                    role: ThemeRole::Main,
+                    choices: Vec::new(),
+                    value_text: None,
+                };
+                let own = texts(&p);
+                assert!(own.iter().any(|t| t.starts_with("120")), "{p:?}: {own:?}");
+                p.value_text = Some("Allegro".to_string());
+                let mine = texts(&p);
+                assert!(mine.iter().any(|t| t == "Allegro"), "{p:?}: {mine:?}");
+                assert!(!mine.iter().any(|t| t.starts_with("120")), "{p:?}");
+            }
+        }
+    }
+}
+
+/// A value wider than the cell of its knob is not cut by the edge.
+#[test]
+fn a_long_value_stays_in_the_slot() {
+    let table = NiceParamTable::new(Arc::new(root())).unwrap();
+    let gui = GuiContext::new(Arc::new(Recorder::default()));
+    let setter = gui.param_setter();
+    let style = SlotStyle::from_theme(&Theme::dark(), 300.0);
+    let mut p = ParamView {
+        param: table.get(&Root::SEQ.param(Seq::TEMPO).to_key()).unwrap(),
+        enable: None,
+        render: ParamRenderType::KnobMedium,
+        label: String::new(),
+        label_mode: RenderableLabelMode::Hidden,
+        role: ThemeRole::Main,
+        choices: Vec::new(),
+        value_text: None,
+    };
+    // The cell is 80 wide, at an edge of the slot or at the other.
+    let mut value = |text: &str, x: f32| {
+        p.value_text = Some(text.to_string());
+        let mut slot = egui::Rect::NOTHING;
+        let out = egui::Context::default().run_ui(egui::RawInput::default(), |ui| {
+            slot = egui::Rect::from_min_size(Pos2::new(50.0, 50.0), egui::vec2(300.0, 200.0));
+            let cell = egui::Rect::from_min_size(Pos2::new(x, 50.0), egui::vec2(80.0, 200.0));
+            let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(cell));
+            ui.set_clip_rect(slot);
+            render_param_view(
+                &mut ui,
+                &table,
+                &p,
+                &setter,
+                style.widgets(ThemeRole::Main),
+                80.0,
+                WidgetDimension::Regular,
+            );
+        });
+        let found = out.shapes.iter().find_map(|s| match &s.shape {
+            egui::Shape::Text(t) if t.galley.text() == text => {
+                Some(egui::Rect::from_min_size(t.pos, t.galley.size()))
+            }
+            _ => None,
+        });
+        out.drop_without_applying_deltas();
+        (slot, found.unwrap())
+    };
+    for x in [50.0, 270.0] {
+        let (slot, r) = value("1697 Hz · Sol #6 +37 c", x);
+        assert!(r.width() > 80.0, "{r:?}");
+        assert!(slot.x_range().contains(r.left()) && slot.x_range().contains(r.right()));
+        // A short one is in the middle of the cell.
+        let (_, r) = value("120", x);
+        assert!((r.center().x - (x + 40.0)).abs() < 1.0, "{r:?}");
+    }
 }

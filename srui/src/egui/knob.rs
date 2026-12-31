@@ -21,14 +21,13 @@
 use std::f32::consts::PI;
 
 use ::egui::{
-    Align, Align2, Color32, FontId, Layout, Painter, Pos2, Rect, Response, Sense, Shape, Stroke,
-    Ui, Vec2,
+    Align, Color32, FontId, Layout, Painter, Pos2, Rect, Response, Sense, Shape, Stroke, Ui, Vec2,
 };
 use nice_plug::params::{BoolParam, Param};
 use nice_plug::prelude::ParamSetter;
 
 use super::gesture;
-use super::label::{format_param_value, render_label};
+use super::label::{render_label, shown_value};
 use super::led::draw_led;
 use super::slot_metrics::KnobMetrics;
 use super::slot_style::KnobStyle;
@@ -41,6 +40,9 @@ const START_ANGLE: f32 = PI * 0.75;
 const END_ANGLE: f32 = PI * 2.25;
 /// Segments of an arc.
 const ARC_SEGMENTS: usize = 32;
+
+/// Between a value wider than the cell and the edge of the slot.
+const VALUE_MARGIN: f32 = 2.0;
 
 /// Size of a knob.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -74,7 +76,7 @@ pub fn render_knob<P: Param>(
     style: &KnobStyle,
 ) -> Response {
     knob(
-        ui, label, param, None, setter, size, is_bipolar, label_mode, width, style,
+        ui, label, param, None, setter, size, is_bipolar, label_mode, width, None, style,
     )
 }
 
@@ -95,7 +97,7 @@ pub fn render_knob_with_bool<P: Param>(
 ) -> Response {
     let enable = Some(enable);
     knob(
-        ui, label, param, enable, setter, size, is_bipolar, label_mode, width, style,
+        ui, label, param, enable, setter, size, is_bipolar, label_mode, width, None, style,
     )
 }
 
@@ -110,6 +112,7 @@ pub(crate) fn knob<P: Param>(
     bipolar: bool,
     label_mode: RenderableLabelMode,
     width: f32,
+    value_text: Option<&str>,
     style: &KnobStyle,
 ) -> Response {
     let m = &style.metrics;
@@ -141,13 +144,20 @@ pub(crate) fn knob<P: Param>(
 
         let (rect, _) =
             ui.allocate_exact_size(Vec2::new(width, m.value_area_height), Sense::hover());
-        ui.painter().text(
-            rect.center(),
-            Align2::CENTER_CENTER,
-            format_param_value(param),
+        let galley = ui.painter().layout_no_wrap(
+            shown_value(param, value_text),
             FontId::proportional(style.label_font_size),
             style.text_color,
         );
+        // A text wider than the cell stays in the slot: cut at its left, "1697"
+        // would be read "697".
+        let room = ui.clip_rect().shrink(VALUE_MARGIN);
+        let x = (rect.center().x - galley.size().x / 2.0)
+            .min(room.right() - galley.size().x)
+            .max(room.left());
+        let y = rect.center().y - galley.size().y / 2.0;
+        ui.painter()
+            .galley(Pos2::new(x, y), galley, style.text_color);
 
         if label_mode == RenderableLabelMode::Below {
             draw_label(ui);

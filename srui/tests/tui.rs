@@ -20,7 +20,7 @@ use srui::tui::view::{CustomItems, render_view, slot_rects};
 use srui::ui::edit::{Edit, edit};
 use srui::ui::focus::Focus;
 use srui::ui::layout::Layout;
-use srui::ui::view::View;
+use srui::ui::view::{Item, SlotContent, View};
 use srui_testkit::Recorder;
 
 #[derive(Enum, Debug, PartialEq, Clone, Copy)]
@@ -300,4 +300,29 @@ fn the_choices_have_the_texts_of_the_layout() {
     // Also in the title, for the parameter in focus.
     assert_eq!(screen.matches("/|").count(), 3, "{screen}");
     assert!(screen.contains("Off [■  ] Go"), "{screen}");
+}
+
+/// The text that the project writes for a value, in the row and in the title.
+#[test]
+fn a_value_has_the_text_of_the_project() {
+    let table = NiceParamTable::new(root()).unwrap();
+    let mut view = view_of(
+        &table,
+        r#"
+        [[slots]]
+        name = "a"
+        title = "A"
+        items = [{ type = "Param", param = "voice.level", render = "SliderHorizontal" }]
+        [[views]]
+        name = "Main"
+        slots = ["a"]
+        "#,
+    );
+    if let SlotContent::Items(items) = &mut view.rows[0].slots[0].content
+        && let Item::Param(p) = &mut items[0]
+    {
+        p.value_text = Some("La4".to_string());
+    }
+    let screen = lines(&draw(&table, &view, &Focus::new(&view), 50, 8)).join("\n");
+    assert_eq!(screen.matches("La4").count(), 2, "{screen}");
 }

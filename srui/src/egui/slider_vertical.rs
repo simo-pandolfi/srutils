@@ -19,7 +19,7 @@ use nice_plug::params::{BoolParam, Param};
 use nice_plug::prelude::ParamSetter;
 
 use super::gesture;
-use super::label::format_param_value;
+use super::label::shown_value;
 use super::slider::{
     FlatSide, HandleShape, TRACK_BORDER_WIDTH, drag_multiplier, draw_handle, fill_rounding,
     track_and_fill, value_color,
@@ -50,7 +50,7 @@ pub fn render_slider_vertical<P: Param>(
     style: &SliderStyle,
 ) -> Response {
     slider_vertical(
-        ui, label, param, None, setter, is_bipolar, label_mode, width, style,
+        ui, label, param, None, setter, is_bipolar, label_mode, width, None, style,
     )
 }
 
@@ -72,7 +72,7 @@ pub fn render_slider_vertical_with_bool<P: Param>(
 ) -> Response {
     let enable = Some(enable);
     slider_vertical(
-        ui, label, param, enable, setter, is_bipolar, label_mode, width, style,
+        ui, label, param, enable, setter, is_bipolar, label_mode, width, None, style,
     )
 }
 
@@ -86,6 +86,7 @@ pub(crate) fn slider_vertical<P: Param>(
     is_bipolar: bool,
     label_mode: RenderableLabelMode,
     width: f32,
+    value_text: Option<&str>,
     style: &SliderStyle,
 ) -> Response {
     let m = &style.vslider_metrics;
@@ -95,7 +96,7 @@ pub(crate) fn slider_vertical<P: Param>(
         let (response, enabled) = core(ui, param, enable, setter, is_bipolar, width, style);
 
         ui.add_space(m.text_gap);
-        let value = RichText::new(format_param_value(param))
+        let value = RichText::new(shown_value(param, value_text))
             .font(FontId::proportional(m.value_font_size))
             .color(value_color(&style.colors, enabled));
         ui.label(if enabled {

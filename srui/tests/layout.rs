@@ -483,3 +483,93 @@ fn texts_of_choices_that_do_not_exist_are_reported() {
     .unwrap_err();
     assert!(error.to_string().contains("role"), "{error}");
 }
+
+/// One table for two parameters; the user's file changes a text for both, or
+/// for one of them only.
+#[test]
+fn parameters_share_a_table_of_texts() {
+    let base = r#"
+        [choice_tables.shapes]
+        Sine = "~"
+        "Saw up" = "/|"
+        [choice_labels]
+        "osc[1].shape" = "shapes"
+        "osc[2].shape" = "shapes"
+    "#;
+    let texts = |layout: &Layout| {
+        [1, 2].map(|i| {
+            let key = ParamKey::new("osc", i, "shape").unwrap();
+            ["Sine", "Saw up"].map(|c| layout.choice_label(&key, c).unwrap_or("-").to_string())
+        })
+    };
+    let merged = |user: &str| {
+        let mut layout = Layout::from_toml(base).unwrap();
+        layout.merge(Layout::from_toml(user).unwrap());
+        assert_eq!(layout.check(&synth(), &[]), []);
+        texts(&layout)
+    };
+    assert_eq!(merged(""), [["~", "/|"], ["~", "/|"]]);
+    let user = "[choice_tables.shapes]\nSine = \"sin\"";
+    assert_eq!(merged(user), [["sin", "/|"], ["sin", "/|"]]);
+    let user = "[choice_labels.\"osc[2].shape\"]\nSine = \"sin\"";
+    assert_eq!(merged(user), [["~", "/|"], ["sin", "/|"]]);
+    let user = "[choice_tables.mine]\nSine = \"S\"\n[choice_labels]\n\"osc[2].shape\" = \"mine\"";
+    assert_eq!(merged(user), [["~", "/|"], ["S", "-"]]);
+
+    // Also in the view, for every instance and for the hints.
+    let every = CHOICES.replacen("[choice_labels.\"osc.shape\"]", "[choice_tables.shapes]", 1)
+        + "[choice_tables.hints]\nSine = \"Round\"\n";
+    let mut layout = Layout::from_toml(&every).unwrap();
+    layout.merge(
+        Layout::from_toml(
+            "[choice_labels]\n\"osc.shape\" = \"shapes\"\n[choice_hints]\n\"osc.shape\" = \"hints\"",
+        )
+        .unwrap(),
+    );
+    let params = params_of(&layout);
+    let choice = |i: usize, c: usize| {
+        let choice = &params[i].choices[c];
+        (choice.text.as_str(), choice.hint.as_deref())
+    };
+    assert_eq!(
+        [choice(0, 0), choice(0, 1)],
+        [("~", Some("Round")), ("/|", None)]
+    );
+    assert_eq!(
+        [choice(1, 0), choice(1, 1)],
+        [("S", Some("Round")), ("/|", Some("Bright"))]
+    );
+}
+
+#[test]
+fn wrong_tables_of_texts_are_reported() {
+    let layout = Layout::from_toml(
+        r#"
+        [choice_tables.shapes]
+        Sine = "~"
+        Square = "[]"
+        [choice_tables.unused]
+        Anything = "?"
+        [choice_labels]
+        "osc.shape" = "shapes"
+        [choice_hints]
+        "osc.shape" = "shape"
+        "#,
+    )
+    .unwrap();
+    assert_eq!(
+        layout.check(&synth(), &[]),
+        [
+            LayoutIssue::UnknownTable {
+                param: ParamKey::parse("osc.shape").unwrap(),
+                table: "shape".into()
+            },
+            LayoutIssue::UnknownTableChoice {
+                table: "shapes".into(),
+                choice: "Square".into()
+            },
+        ]
+    );
+    let error = Layout::from_toml("[choice_labels]\n\"osc.shape\" = 3").unwrap_err();
+    assert!(error.to_string().contains("choice_tables"), "{error}");
+}
