@@ -33,6 +33,8 @@ Development tags are pre-release tags `v0.1.0-dev.N`.
   `"vco.note" = "notes"` in `choice_labels` or `choice_hints` instead of a table. `Layout::choice_label` and
   `choice_hint` find the text of a choice, for what a project draws by itself. **Breaking**: the values of
   `ChoiceTexts` are `ChoiceSource`; the files written before do not change.
+- `ParamView::hidden_choices`: choices that segments and lists do not show, written by the project, in egui and in a
+  terminal. The host keeps them all. `View::params_mut`: the parameters of a view, to write this and `value_text`.
 - `ParamView::value_text`: the text of a value written by the project, in egui and in a terminal. The host keeps the
   one of the parameter.
 - Layout files (srsynth plan 04, D20): `choice_labels` and `choice_hints`, the texts of the choices of a parameter and

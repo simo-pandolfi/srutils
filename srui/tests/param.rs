@@ -16,7 +16,7 @@ use srparams::{ParamReader, ParamRef, SrParams, StaticKey};
 use srui::egui::param::{render_param, render_param_view};
 use srui::egui::slot_style::SlotStyle;
 use srui::egui::theme::{Theme, ThemeRole};
-use srui::ui::view::ParamView;
+use srui::ui::view::{ChoiceView, ParamView};
 use srui::ui::{ParamItem, ParamRenderType, RenderableLabelMode, WidgetDimension};
 use srui_testkit::{Call, Driver, Recorder};
 
@@ -217,6 +217,7 @@ fn a_value_has_the_text_of_the_project() {
                     label_mode,
                     role: ThemeRole::Main,
                     choices: Vec::new(),
+                    hidden_choices: Vec::new(),
                     value_text: None,
                 };
                 let own = texts(&p);
@@ -245,6 +246,7 @@ fn a_long_value_stays_in_the_slot() {
         label_mode: RenderableLabelMode::Hidden,
         role: ThemeRole::Main,
         choices: Vec::new(),
+        hidden_choices: Vec::new(),
         value_text: None,
     };
     // The cell is 80 wide, at an edge of the slot or at the other.
@@ -283,4 +285,78 @@ fn a_long_value_stays_in_the_slot() {
         let (_, r) = value("120", x);
         assert!((r.center().x - (x + 40.0)).abs() < 1.0, "{r:?}");
     }
+}
+
+/// Hidden choices are not in the segments nor in the list; those left keep their
+/// value, and the closed list shows the current one even if hidden.
+#[test]
+fn hidden_choices_are_not_shown() {
+    let params = Arc::new(root());
+    let table = NiceParamTable::new(params.clone()).unwrap();
+    let recorder = Arc::new(Recorder::default());
+    let gui = GuiContext::new(recorder.clone());
+    let setter = gui.param_setter();
+    let style = SlotStyle::from_theme(&Theme::dark(), 300.0);
+    let choice = |i| ChoiceView {
+        text: format!("R{i}"),
+        hint: None,
+    };
+    let mut p = ParamView {
+        param: table.get(&Root::SEQ.param(Seq::RHYTHM).to_key()).unwrap(),
+        enable: None,
+        render: ParamRenderType::Segmented,
+        label: String::new(),
+        label_mode: RenderableLabelMode::Hidden,
+        role: ThemeRole::Main,
+        choices: (0..=7).map(choice).collect(),
+        hidden_choices: vec![0, 1, 2, 3, 5, 6],
+        value_text: None,
+    };
+    // One frame with these events: the texts, and where the widget is.
+    let frame = |ctx: &egui::Context, p: &ParamView, events: Vec<egui::Event>| {
+        let raw = egui::RawInput {
+            events,
+            ..Default::default()
+        };
+        let mut rect = egui::Rect::NOTHING;
+        let out = ctx.run_ui(raw, |ui| {
+            let widgets = style.widgets(ThemeRole::Main);
+            let dimension = WidgetDimension::Regular;
+            rect = render_param_view(ui, &table, p, &setter, widgets, WIDTH, dimension).rect;
+        });
+        let mut texts = Vec::new();
+        for shape in &out.shapes {
+            if let egui::Shape::Text(t) = &shape.shape {
+                texts.push(t.galley.text().to_string());
+            }
+        }
+        out.drop_without_applying_deltas();
+        (texts, rect)
+    };
+    let click = |ctx: &egui::Context, p: &ParamView, at: Pos2| {
+        frame(ctx, p, vec![srui_testkit::moved(at)]);
+        frame(ctx, p, vec![srui_testkit::button(at, true)]);
+        frame(ctx, p, vec![srui_testkit::button(at, false)]);
+    };
+
+    let ctx = egui::Context::default();
+    let (texts, rect) = frame(&ctx, &p, Vec::new());
+    assert_eq!(texts, ["R4", "R7"]);
+    // The last segment is choice 7, the end of the range.
+    click(&ctx, &p, rect.right_center() - egui::vec2(5.0, 0.0));
+    assert_eq!(params.seq.rhythm.value(), 7);
+    assert_eq!(recorder.violations(), Vec::<String>::new());
+
+    // A list whose current value is hidden, as after an automation.
+    p.param = table.get(&Root::SEQ.param(Seq::ON).to_key()).unwrap();
+    p.choices.truncate(2);
+    p.hidden_choices = vec![0];
+    p.render = ParamRenderType::Text;
+    let ctx = egui::Context::default();
+    let (texts, rect) = frame(&ctx, &p, Vec::new());
+    assert_eq!(texts, ["R0"]);
+    click(&ctx, &p, rect.center());
+    frame(&ctx, &p, Vec::new());
+    let (texts, _) = frame(&ctx, &p, Vec::new());
+    assert_eq!(texts, ["R0", "R1"]);
 }

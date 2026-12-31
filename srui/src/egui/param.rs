@@ -74,6 +74,7 @@ pub fn render_param(
         dimension,
         label_mode,
         choices: &[],
+        hidden: &[],
         value_text: None,
     };
     draw(ui, table.param(p), &args)
@@ -121,6 +122,7 @@ pub fn render_param_with_bool(
         dimension,
         label_mode,
         choices: &[],
+        hidden: &[],
         value_text: None,
     };
     draw(ui, table.param(p), &args)
@@ -154,6 +156,7 @@ pub fn render_param_view(
         dimension,
         label_mode: p.label_mode,
         choices: &p.choices,
+        hidden: &p.hidden_choices,
         value_text: p.value_text.as_deref(),
     };
     draw(ui, table.param(p.param), &args)
@@ -198,6 +201,8 @@ struct Args<'a> {
     label_mode: RenderableLabelMode,
     /// Those of the layout; empty for the parameter's own.
     choices: &'a [ChoiceView],
+    /// Indices of those not shown.
+    hidden: &'a [usize],
     /// Instead of the parameter's own text.
     value_text: Option<&'a str>,
 }
@@ -223,6 +228,7 @@ fn draw_as<P: Param>(ui: &mut Ui, param: &P, kind: Kind, a: &Args) -> Response {
             ui,
             a.name,
             &a.choices(param),
+            a.hidden,
             |i| a.hint(i),
             param,
             a.setter,
@@ -296,10 +302,12 @@ fn draw_as<P: Param>(ui: &mut Ui, param: &P, kind: Kind, a: &Args) -> Response {
         ParamRenderType::SliderHorizontal => slider(ui, param, kind, a),
         ParamRenderType::Segmented => {
             if param.step_count().is_some() {
+                let mut choices = a.choices(param);
+                choices.retain(|(i, _)| !a.hidden.contains(i));
                 return switch_segmented(
                     ui,
                     a.name,
-                    &a.choices(param),
+                    &choices,
                     |i| a.hint(i),
                     param,
                     a.setter,

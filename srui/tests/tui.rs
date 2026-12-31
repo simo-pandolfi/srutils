@@ -20,7 +20,7 @@ use srui::tui::view::{CustomItems, render_view, slot_rects};
 use srui::ui::edit::{Edit, edit};
 use srui::ui::focus::Focus;
 use srui::ui::layout::Layout;
-use srui::ui::view::{Item, SlotContent, View};
+use srui::ui::view::View;
 use srui_testkit::Recorder;
 
 #[derive(Enum, Debug, PartialEq, Clone, Copy)]
@@ -318,11 +318,36 @@ fn a_value_has_the_text_of_the_project() {
         slots = ["a"]
         "#,
     );
-    if let SlotContent::Items(items) = &mut view.rows[0].slots[0].content
-        && let Item::Param(p) = &mut items[0]
-    {
+    for p in view.params_mut() {
         p.value_text = Some("La4".to_string());
     }
     let screen = lines(&draw(&table, &view, &Focus::new(&view), 50, 8)).join("\n");
     assert_eq!(screen.matches("La4").count(), 2, "{screen}");
+}
+
+#[test]
+fn hidden_choices_are_not_among_the_segments() {
+    let table = NiceParamTable::new(root()).unwrap();
+    let mut view = view_of(
+        &table,
+        r#"
+        [[slots]]
+        name = "a"
+        title = "A"
+        items = [{ type = "Param", param = "voice.shape", render = "Segmented" }]
+        [[views]]
+        name = "Main"
+        slots = ["a"]
+        "#,
+    );
+    let screen = |view: &View| lines(&draw(&table, view, &Focus::new(view), 50, 8)).join("\n");
+    assert!(screen(&view).contains("Sine Saw Square"));
+    for p in view.params_mut() {
+        p.hidden_choices = vec![0];
+    }
+    let screen = screen(&view);
+    assert!(
+        screen.contains("Saw Square") && !screen.contains("Sine"),
+        "{screen}"
+    );
 }

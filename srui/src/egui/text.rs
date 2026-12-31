@@ -443,6 +443,7 @@ pub fn render_choice_list<P: Param>(
         ui,
         label,
         choices,
+        &[],
         |_| None,
         param,
         setter,
@@ -453,12 +454,15 @@ pub fn render_choice_list<P: Param>(
     )
 }
 
-/// [`render_choice_list`] with what the pointer says of a choice, by its index.
+/// [`render_choice_list`] with what the pointer says of a choice, by its index,
+/// and the indices of the `hidden` ones: not in the list, but the closed combo
+/// box has the text of the current one.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn choice_list<'a, P: Param>(
     ui: &mut Ui,
     label: &str,
     choices: &[(usize, String)],
+    hidden: &[usize],
     hint: impl Fn(usize) -> Option<&'a str>,
     param: &P,
     setter: &ParamSetter,
@@ -480,9 +484,10 @@ pub(super) fn choice_list<'a, P: Param>(
                 .find(|(i, _)| *i == current)
                 .map_or_else(|| param.to_string(), |(_, t)| t.clone());
 
+            let shown = || choices.iter().filter(|(i, _)| !hidden.contains(i));
             // The number of choices is part of the id: egui keeps the height of
             // the popup per id, and a list that grows would stay cut.
-            let id = (param.name(), choices.len());
+            let id = (param.name(), shown().count());
             ui.scope(|ui| {
                 if dimension == WidgetDimension::Compact {
                     let p = style.button_metrics.button_padding_compact;
@@ -493,7 +498,7 @@ pub(super) fn choice_list<'a, P: Param>(
                     .width(width)
                     .truncate()
                     .show_ui(ui, |ui| {
-                        for (i, text) in choices {
+                        for (i, text) in shown() {
                             let text = RichText::new(text).size(font_size);
                             let mut row = ui.selectable_label(*i == current, text);
                             if let Some(hint) = hint(*i) {

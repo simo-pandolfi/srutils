@@ -93,6 +93,11 @@ pub struct ParamView {
     /// The choices by index, if the layout has texts for some of them; empty
     /// for those of the parameter itself.
     pub choices: Vec<ChoiceView>,
+    /// Indices of the choices that segments and lists do not show, for those that
+    /// mean nothing now. The host still has them all; the current value may be
+    /// one of them, then no segment is lit. Never from the layout, as
+    /// `value_text`.
+    pub hidden_choices: Vec<usize>,
     /// Shown as the value of a knob, of a slider or of a number, instead of the
     /// text of the parameter, that stays the one of the host. Never from the
     /// layout: a project that wants it writes it before drawing, at every frame.
@@ -112,6 +117,19 @@ impl View {
     /// Every slot in reading order: row by row, left to right.
     pub fn slots(&self) -> impl Iterator<Item = &Slot> {
         self.rows.iter().flat_map(|r| &r.slots)
+    }
+
+    /// Every parameter in reading order, for what a project writes before drawing.
+    pub fn params_mut(&mut self) -> impl Iterator<Item = &mut ParamView> {
+        let slots = self.rows.iter_mut().flat_map(|r| &mut r.slots);
+        let items = slots.flat_map(|slot| match &mut slot.content {
+            SlotContent::Items(items) => items.as_mut_slice(),
+            SlotContent::Custom(_) => &mut [],
+        });
+        items.filter_map(|item| match item {
+            Item::Param(p) => Some(p),
+            _ => None,
+        })
     }
 }
 
@@ -527,6 +545,7 @@ fn resolve_param(
         label_mode: def.label_mode,
         role: def.role,
         choices: layout.choices(&def.param, param, params),
+        hidden_choices: Vec::new(),
         value_text: None,
     })
 }

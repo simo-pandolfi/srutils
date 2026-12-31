@@ -335,17 +335,18 @@ fn segments(
 ) {
     let steps = params.step_count(p.param).unwrap_or(0).max(1);
     let current = (value * steps as f32).round() as usize;
-    let texts: Vec<String> = (0..=steps)
-        .map(|i| choice_text(params, p, i, steps))
+    let texts: Vec<(usize, String)> = (0..=steps)
+        .filter(|i| !p.hidden_choices.contains(i))
+        .map(|i| (i, choice_text(params, p, i, steps)))
         .collect();
-    let all: usize = texts.iter().map(|t| t.chars().count() + 1).sum();
+    let all: usize = texts.iter().map(|(_, t)| t.chars().count() + 1).sum();
     if all > area.width as usize + 1 {
         text(buf, area, &value_text(params, p), style.value, false);
         return;
     }
     let mut rest = area;
-    for (i, s) in texts.iter().enumerate() {
-        let style = if i == current {
+    for (i, s) in &texts {
+        let style = if *i == current {
             style.value
         } else {
             style.inactive
