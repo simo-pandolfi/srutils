@@ -14,6 +14,7 @@ use nice_plug::prelude::*;
 use srparams::nice::NiceParamTable;
 use srparams::{ParamReader, ParamRef, SrParams, StaticKey};
 use srui::egui::param::{render_param, render_param_view};
+use srui::egui::segmented::render_segment_button;
 use srui::egui::slot_style::SlotStyle;
 use srui::egui::theme::{Theme, ThemeRole};
 use srui::ui::view::{ChoiceView, ParamView};
@@ -359,4 +360,39 @@ fn hidden_choices_are_not_shown() {
     frame(&ctx, &p, Vec::new());
     let (texts, _) = frame(&ctx, &p, Vec::new());
     assert_eq!(texts, ["R0", "R1"]);
+}
+
+/// As wide as its text, not less than asked nor more than the room.
+#[test]
+fn a_segment_button_has_the_room_of_its_text() {
+    let style = SlotStyle::from_theme(&Theme::dark(), 300.0);
+    let style = &style.widgets(ThemeRole::Main).switch;
+    let button = |text: &str, room: f32| {
+        let mut size = egui::Vec2::ZERO;
+        let mut shown = String::new();
+        let out = egui::Context::default().run_ui(egui::RawInput::default(), |ui| {
+            ui.set_max_width(room);
+            let min = egui::vec2(60.0, 22.0);
+            size = render_segment_button(ui, text, false, min, 12.0, style)
+                .rect
+                .size();
+        });
+        for shape in &out.shapes {
+            if let egui::Shape::Text(t) = &shape.shape {
+                shown = t.galley.rows.iter().map(|r| r.text()).collect();
+            }
+        }
+        out.drop_without_applying_deltas();
+        (size, shown)
+    };
+    assert_eq!(
+        button("A", 300.0),
+        (egui::vec2(60.0, 22.0), "A".to_string())
+    );
+    let long = "The name of a preset";
+    let (size, shown) = button(long, 300.0);
+    assert!(size.x > 60.0 && size.x < 200.0 && size.y == 22.0, "{size}");
+    assert_eq!(shown, long);
+    let (size, shown) = button(long, 80.0);
+    assert!(size.x <= 80.0 && shown.ends_with('…'), "{size} {shown}");
 }

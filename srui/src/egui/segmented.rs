@@ -219,9 +219,39 @@ pub fn render_segment_grid<P: Param>(
     grid
 }
 
+/// Around the text of [`render_segment_button`], left and right.
+const BUTTON_TEXT_PADDING: f32 = 8.0;
+
+/// A button that looks like a segment, for what is not a parameter: a view, a
+/// window to open. `selected`: lit. What a click does belongs to the caller.
+///
+/// As wide as its text, at least `min_size.x`, at most the room left in `ui`: a
+/// longer text is cut and ends with "…".
+pub fn render_segment_button(
+    ui: &mut Ui,
+    text: &str,
+    selected: bool,
+    min_size: Vec2,
+    font_size: f32,
+    style: &SwitchStyle,
+) -> Response {
+    let padding = 2.0 * BUTTON_TEXT_PADDING;
+    let text = one_line(ui, text, ui.available_width() - padding, font_size);
+    let size = Vec2::new((text.size().x + padding).max(min_size.x), min_size.y);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    let color = draw_button(ui.painter(), rect, selected, response.hovered(), style);
+    let place = rect.center() - text.size() / 2.0;
+    ui.painter().galley(place, text, color);
+    response
+}
+
 /// `text` on one line of at most `width` points, its color still to be given.
 fn segment_text(ui: &Ui, text: &str, width: f32, m: &SingleSwitchMetrics) -> Arc<Galley> {
-    let font = FontId::proportional(m.segment_font_size);
+    one_line(ui, text, width, m.segment_font_size)
+}
+
+fn one_line(ui: &Ui, text: &str, width: f32, font_size: f32) -> Arc<Galley> {
+    let font = FontId::proportional(font_size);
     let mut job = LayoutJob::simple_singleline(text.to_string(), font, Color32::PLACEHOLDER);
     job.wrap = TextWrapping::truncate_at_width(width.max(0.0));
     ui.painter().layout_job(job)

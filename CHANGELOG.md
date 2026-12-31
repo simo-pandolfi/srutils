@@ -33,6 +33,7 @@ Development tags are pre-release tags `v0.1.0-dev.N`.
   `"vco.note" = "notes"` in `choice_labels` or `choice_hints` instead of a table. `Layout::choice_label` and
   `choice_hint` find the text of a choice, for what a project draws by itself. **Breaking**: the values of
   `ChoiceTexts` are `ChoiceSource`; the files written before do not change.
+- `render_segment_button`: a button that looks like a segment, for what is not a parameter.
 - Read-only values, computed by the program: `srui::ui::value::Reading`, a text, levels with their peak and a status
   (normal, warning, critical). In a layout file `type = "Value"`, drawn as `Text`, `Led` or `Meter`, also beside a knob,
   and `value` in a `SubSection`, a light in the title. `View::read` gives the readings before drawing, in egui and in a
