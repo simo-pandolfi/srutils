@@ -13,6 +13,7 @@
 use std::ops::Range;
 
 use super::ParamRenderType;
+use super::value::Reading;
 use super::view::{Item, SubSection};
 
 /// Consecutive items under a title.
@@ -24,6 +25,8 @@ pub struct Section<'a> {
     pub beside: bool,
     /// Width relative to the sections beside it.
     pub width_units: f32,
+    /// The light of the title, if it has something to show.
+    pub reading: Option<&'a Reading>,
     /// Not empty.
     pub items: &'a [Item],
 }
@@ -45,6 +48,7 @@ pub fn sections<'a>(items: &'a [Item]) -> Vec<Section<'a>> {
                 title: open.map(|s| s.title.as_str()),
                 beside: open.is_some_and(|s| s.beside) && !alone,
                 width_units: open.map_or(1.0, |s| s.width_units),
+                reading: open.and_then(|s| s.value.as_ref()?.reading.as_ref()),
                 items: &items[range],
             });
         }
@@ -111,15 +115,20 @@ pub enum Cluster {
 /// - Consecutive primary widgets of the same kind share a row, as many as fit,
 ///   at least one.
 /// - If enough width is left, the smaller widgets that follow are stacked beside
-///   them, up to the first item that is not a parameter.
+///   them, up to the first item that is neither a parameter nor a value.
 /// - Every other item has its row.
 ///
 /// Each item is in exactly one cluster, in order.
 pub fn pack(items: &[Item], width: f32, metrics: &impl FlowMetrics) -> Vec<Cluster> {
-    // How a parameter is drawn; `None` for any other item, which stops a stack.
+    // How a parameter is drawn; `None` for any other item.
     let render = |i: usize| match items.get(i) {
         Some(Item::Param(p)) => Some(p.render),
         _ => None,
+    };
+    let is_small = |i: usize| match items.get(i) {
+        Some(Item::Param(p)) => !p.render.is_primary(),
+        Some(Item::Value(_)) => true,
+        _ => false,
     };
     let spacing = metrics.spacing();
     let mut out = Vec::new();
@@ -144,7 +153,7 @@ pub fn pack(items: &[Item], width: f32, metrics: &impl FlowMetrics) -> Vec<Clust
         let left = width - (run * one + (run - 1.0) * spacing) - spacing;
         let mut side_end = end;
         if metrics.side_min_width(kind).is_some_and(|min| left >= min) {
-            while render(side_end).is_some_and(|r| !r.is_primary()) {
+            while is_small(side_end) {
                 side_end += 1;
             }
         }

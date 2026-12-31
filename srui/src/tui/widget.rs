@@ -15,7 +15,8 @@ use ratatui::style::Style;
 use srparams::{ParamReader, ParamRef};
 
 use super::style::TuiStyle;
-use crate::ui::view::ParamView;
+use crate::ui::value::{Reading, ValueRenderType, ValueStatus};
+use crate::ui::view::{ParamView, ValueView};
 use crate::ui::{ParamRenderType, RenderableLabelMode, short_value};
 
 /// Columns of a label on a row, without the colon.
@@ -227,6 +228,30 @@ fn knob<const N: usize>(
     }
 }
 
+/// `name` in its column and the colon. Returns what is left of `area`.
+fn label(
+    buf: &mut Buffer,
+    area: Rect,
+    name: &str,
+    compact: bool,
+    name_style: Style,
+    style: &TuiStyle,
+) -> Rect {
+    let width = if compact {
+        LABEL_WIDTH_COMPACT
+    } else {
+        LABEL_WIDTH
+    };
+    let column = Rect {
+        width: width.min(area.width),
+        ..area
+    };
+    buf.set_style(column, name_style);
+    text(buf, column, name, name_style, false);
+    text(buf, after(area, width), ":", style.label, false);
+    after(area, width + 2)
+}
+
 /// A parameter on the first row of `area`: label, then text, bar, switch or
 /// segments. `compact`: beside a knob.
 pub fn render_row(
@@ -245,12 +270,7 @@ pub fn render_row(
         RenderableLabelMode::Hidden | RenderableLabelMode::Nospace
     );
     if shown || focused {
-        let width = if compact {
-            LABEL_WIDTH_COMPACT
-        } else {
-            LABEL_WIDTH
-        };
-        let label = match enable_mark(params, p.enable) {
+        let name = match enable_mark(params, p.enable) {
             Some(mark) => format!("{mark} {}", p.label),
             None => p.label.clone(),
         };
@@ -259,14 +279,7 @@ pub fn render_row(
         } else {
             style.label
         };
-        let column = Rect {
-            width: width.min(area.width),
-            ..area
-        };
-        buf.set_style(column, label_style);
-        text(buf, column, &label, label_style, false);
-        text(buf, after(area, width), ":", style.label, false);
-        rest = after(area, width + 2);
+        rest = label(buf, area, &name, compact, label_style, style);
     }
 
     let value = params.normalized(p.param).clamp(0.0, 1.0);
@@ -302,6 +315,59 @@ pub fn render_row(
         // `Text`, and what has no row of its own: a knob never gets here.
         _ => {
             text(buf, rest, &value_text(params, p), style.value, false);
+        }
+    }
+}
+
+fn status_style(status: Option<ValueStatus>, none: Style, style: &TuiStyle) -> Style {
+    match status {
+        None => none,
+        Some(ValueStatus::Normal) => style.normal,
+        Some(ValueStatus::Warning) => style.warning,
+        Some(ValueStatus::Critical) => style.critical,
+    }
+}
+
+/// A light, on the first column of `area`.
+pub fn render_led(buf: &mut Buffer, area: Rect, reading: &Reading, style: &TuiStyle) {
+    let color = status_style(reading.status, style.inactive, style);
+    text(buf, area, "●", color, false);
+}
+
+/// A read-only value on the first row of `area`: label, then text, light or
+/// bars, one beside the other. `compact`: beside a knob.
+pub fn render_value(buf: &mut Buffer, area: Rect, v: &ValueView, compact: bool, style: &TuiStyle) {
+    let area = row(area, 0);
+    let mut rest = area;
+    if v.label_mode == RenderableLabelMode::Left {
+        rest = label(buf, area, &v.label, compact, style.label, style);
+    }
+    let Some(reading) = &v.reading else {
+        return;
+    };
+    match v.render {
+        ValueRenderType::Text => {
+            let color = status_style(reading.status, style.value, style);
+            text(buf, rest, &reading.text, color, false);
+        }
+        ValueRenderType::Led => render_led(buf, rest, reading, style),
+        ValueRenderType::Meter => {
+            let n = reading.levels.len().max(1) as u16;
+            let width = (rest.width.saturating_sub(n - 1) / n).min(BAR_WIDTH);
+            for level in &reading.levels {
+                let column = |part: f32| (part.clamp(0.0, 1.0) * f32::from(width)).round() as u16;
+                let filled = column(level.level);
+                let color = status_style(Some(level.status), style.value, style);
+                let cells = Rect { width, ..rest };
+                text(buf, cells, &"━".repeat(filled as usize), color, false);
+                let empty = "─".repeat((width - filled) as usize);
+                text(buf, after(cells, filled), &empty, style.inactive, false);
+                if let Some(peak) = level.peak {
+                    let at = column(peak).saturating_sub(1);
+                    text(buf, after(cells, at), "┃", style.value, false);
+                }
+                rest = after(rest, width + 1);
+            }
         }
     }
 }

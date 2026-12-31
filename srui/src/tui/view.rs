@@ -17,11 +17,14 @@ use ratatui::widgets::{Block, Widget};
 use srparams::ParamReader;
 
 use super::style::TuiStyle;
-use super::widget::{primary_size, render_primary, render_row, value_text};
+use super::widget::{
+    primary_size, render_led, render_primary, render_row, render_value, value_text,
+};
 use crate::ui::ParamRenderType;
 use crate::ui::flow::{Cluster, FlowMetrics, Section, pack, sections};
 use crate::ui::focus::Focus;
-use crate::ui::view::{Item, ParamView, Slot, SlotContent, View};
+use crate::ui::value::Reading;
+use crate::ui::view::{Item, ParamView, Slot, SlotContent, ValueView, View};
 
 /// Between two knobs, and between the knobs and what stands beside them.
 const SPACING: u16 = 1;
@@ -206,11 +209,12 @@ impl FlowMetrics for Columns {
 
 /// Something to draw, at its place.
 enum Piece<'a> {
-    Title(&'a str),
+    Title(&'a str, Option<&'a Reading>),
     Header(&'a str),
     Separator,
     Primary(&'a ParamView),
     Row(&'a ParamView, Side),
+    Value(&'a ValueView, Side),
     Custom(&'a str),
 }
 
@@ -263,7 +267,8 @@ impl<'a> Plan<'a> {
             self.height = top;
             if let Some(title) = section.title {
                 let rect = Rect::new(left, top, right - left, 1);
-                self.pieces.push((rect, Piece::Title(title)));
+                self.pieces
+                    .push((rect, Piece::Title(title, section.reading)));
                 self.height += 1;
             }
             // A column at the left, for what is not a decoration.
@@ -291,6 +296,7 @@ impl<'a> Plan<'a> {
             match cluster {
                 Cluster::Single(i) => match &items[i] {
                     Item::Param(p) => self.push(area, 1, Piece::Row(p, Side::Alone)),
+                    Item::Value(v) => self.push(area, 1, Piece::Value(v, Side::Alone)),
                     Item::Header(text) => self.push(full, 1, Piece::Header(text)),
                     Item::Separator => self.push(full, 1, Piece::Separator),
                     Item::EmptyLine => self.height += 1,
@@ -302,14 +308,13 @@ impl<'a> Plan<'a> {
                 },
                 Cluster::Row { primaries, side } => {
                     let primaries = params(&items[primaries]);
-                    let side = params(&items[side]);
-                    self.primaries(&primaries, &side, area);
+                    self.primaries(&primaries, &items[side], area);
                 }
             }
         }
     }
 
-    fn primaries(&mut self, primaries: &[&'a ParamView], side: &[&'a ParamView], area: Rect) {
+    fn primaries(&mut self, primaries: &[&'a ParamView], side: &'a [Item], area: Rect) {
         let n = primaries.len() as u16;
         let (least, height) = primary_size(primaries[0].render);
         let spaces = SPACING * (n - 1);
@@ -336,21 +341,28 @@ impl<'a> Plan<'a> {
         // Beside the knobs as long as they last, then below.
         let x = area.x + run + SPACING;
         let beside = Rect::new(x, 0, (area.x + area.width).saturating_sub(x), 1);
-        for (i, p) in side.iter().enumerate() {
+        for (i, item) in side.iter().enumerate() {
+            let piece = |side| match item {
+                Item::Param(p) => Some(Piece::Row(p, side)),
+                Item::Value(v) => Some(Piece::Value(v, side)),
+                // `pack` puts nothing else there.
+                _ => None,
+            };
             if (i as u16) < height {
                 let rect = Rect {
                     y: top + i as u16,
                     ..beside
                 };
-                self.pieces.push((rect, Piece::Row(p, Side::Beside)));
-            } else {
-                self.push(area, 1, Piece::Row(p, Side::Alone));
+                self.pieces
+                    .extend(piece(Side::Beside).map(|piece| (rect, piece)));
+            } else if let Some(piece) = piece(Side::Alone) {
+                self.push(area, 1, piece);
             }
         }
     }
 }
 
-/// The parameters among `items`; [`pack`] puts nothing else on a row.
+/// The parameters among `items`; [`pack`] puts nothing else among the primaries.
 fn params(items: &[Item]) -> Vec<&ParamView> {
     let params = items.iter().filter_map(|i| match i {
         Item::Param(p) => Some(p),
@@ -375,12 +387,20 @@ impl Piece<'_> {
             buf.set_stringn(area.x, area.y, s, width, style);
         };
         match self {
-            Piece::Title(title) => {
+            Piece::Title(title, reading) => {
                 line(
                     format!("{:─<width$}", format!("── {title} ")),
                     buf,
                     style.subsection,
                 );
+                if let Some(reading) = reading {
+                    let end = Rect {
+                        x: area.right().saturating_sub(2).max(area.x),
+                        width: area.width.min(1),
+                        ..area
+                    };
+                    render_led(buf, end, reading, style);
+                }
             }
             Piece::Header(text) => {
                 line(
@@ -395,6 +415,7 @@ impl Piece<'_> {
                 let compact = *side == Side::Beside;
                 render_row(buf, area, p, params, is_focused(p), compact, style);
             }
+            Piece::Value(v, side) => render_value(buf, area, v, *side == Side::Beside, style),
             Piece::Custom(name) => custom.draw(name, area, buf),
         }
     }

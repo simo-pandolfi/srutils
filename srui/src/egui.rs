@@ -52,4 +52,5 @@ pub mod slot_style;
 pub mod switch;
 pub mod text;
 pub mod theme;
+pub mod value;
 pub mod view;

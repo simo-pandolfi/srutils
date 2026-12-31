@@ -23,6 +23,7 @@ pub mod edit;
 pub mod flow;
 pub mod focus;
 pub mod layout;
+pub mod value;
 pub mod view;
 
 use serde::Deserialize;

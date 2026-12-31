@@ -20,9 +20,9 @@ use super::slot_colors::{
 use super::slot_layout::SlotLayout;
 use super::slot_metrics::{
     ButtonMetrics, DoubleSwitchMetrics, HSliderMetrics, KnobMetrics, SingleSwitchMetrics,
-    SliderMetrics, SlotMetrics, TextMetrics, VSliderMetrics,
+    SliderMetrics, SlotMetrics, TextMetrics, VSliderMetrics, ValueMetrics,
 };
-use super::theme::{Theme, ThemeRole};
+use super::theme::{StatusTheme, Theme, ThemeRole};
 
 /// Style of the sliders, horizontal and vertical.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -103,6 +103,24 @@ pub struct TextParamStyle {
     pub value_width: f32,
 }
 
+/// Style of the read-only values.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ValueStyle {
+    pub metrics: ValueMetrics,
+    pub text_metrics: TextMetrics,
+    pub led_glow_alpha_weights: [f32; N_GLOW_ALPHA_WEIGHTS],
+    pub led_glow_radius_step: f32,
+    pub status: StatusTheme,
+    /// A light without a status.
+    pub led_off: Color32,
+    /// Empty part of a meter.
+    pub track_color: Color32,
+    pub label_color: Color32,
+    /// Text without a status, and mark of a peak.
+    pub value_color: Color32,
+    pub left_margin: f32,
+}
+
 /// The widget styles of one role.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CategoryWidgetStyles {
@@ -110,6 +128,7 @@ pub struct CategoryWidgetStyles {
     pub knob: KnobStyle,
     pub switch: SwitchStyle,
     pub text: TextParamStyle,
+    pub value: ValueStyle,
 }
 
 /// Everything a slot's widgets need to draw themselves.
@@ -200,6 +219,18 @@ impl SlotStyle {
                     value_color: c.value,
                     left_margin: metrics.left_margin,
                     value_width: metrics.value_width,
+                },
+                value: ValueStyle {
+                    metrics: metrics.value,
+                    text_metrics: metrics.text,
+                    led_glow_alpha_weights: metrics.switch.led_glow_alpha_weights,
+                    led_glow_radius_step: metrics.switch.led_glow_radius_step,
+                    status: colors.status,
+                    led_off: colors.single_switch.led.led_off,
+                    track_color: c.slider.track_normal,
+                    label_color: c.label,
+                    value_color: c.value,
+                    left_margin: metrics.left_margin,
                 },
             }
         })

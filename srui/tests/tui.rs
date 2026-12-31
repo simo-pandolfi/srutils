@@ -20,6 +20,7 @@ use srui::tui::view::{CustomItems, render_view, slot_rects};
 use srui::ui::edit::{Edit, edit};
 use srui::ui::focus::Focus;
 use srui::ui::layout::Layout;
+use srui::ui::value::{Level, Reading, ValueStatus};
 use srui::ui::view::View;
 use srui_testkit::Recorder;
 
@@ -350,4 +351,71 @@ fn hidden_choices_are_not_among_the_segments() {
         screen.contains("Saw Square") && !screen.contains("Sine"),
         "{screen}"
     );
+}
+
+/// Text, light and bars with their colors; the keys do not stop on them.
+#[test]
+fn the_values_of_the_program_are_drawn() {
+    let table = NiceParamTable::new(root()).unwrap();
+    let mut view = view_of(
+        &table,
+        r#"
+        [[slots]]
+        name = "a"
+        title = "A"
+        items = [
+            { type = "SubSection", text = "Mixer", value = "led" },
+            { type = "Param", param = "voice.level", render = "KnobMedium" },
+            { type = "Value", name = "ratio", label = "Ratio" },
+            { type = "Value", name = "led", label = "Led", render = "Led" },
+            { type = "BreakFlow" },
+            { type = "Value", name = "out", label = "Out", render = "Meter" },
+            { type = "Value", name = "none", label = "None" },
+        ]
+        [[views]]
+        name = "Main"
+        slots = ["a"]
+        "#,
+    );
+    view.read(|name| {
+        let level = |level, status| Level {
+            level,
+            peak: Some(1.0),
+            status,
+        };
+        match name {
+            "ratio" => Some(Reading::text("1.5")),
+            "led" => Some(Reading {
+                status: Some(ValueStatus::Warning),
+                ..Reading::default()
+            }),
+            "out" => Some(Reading {
+                levels: vec![
+                    level(0.5, ValueStatus::Normal),
+                    level(0.0, ValueStatus::Critical),
+                ],
+                ..Reading::default()
+            }),
+            _ => None,
+        }
+    });
+    let focus = Focus::new(&view);
+    let mut next = focus.clone();
+    next.next_item();
+    assert_eq!(next, focus);
+
+    let buf = draw(&table, &view, &focus, 32, 14);
+    let screen = lines(&buf);
+    let all = screen.join("\n");
+    assert!(all.contains("Ratio: 1.5"), "{all}");
+    assert!(all.contains("Led  : ●"), "{all}");
+    assert!(all.contains("Out     : ━━━━━───┃ ────────┃│"), "{all}");
+    assert!(all.contains("None    : "), "{all}");
+    let title = screen.iter().position(|l| l.contains("Mixer")).unwrap() as u16;
+    let led = screen[title as usize]
+        .chars()
+        .position(|c| c == '●')
+        .unwrap() as u16;
+    assert_eq!(led, 29, "{all}");
+    assert_eq!(buf[(led, title)].fg, Color::Yellow);
 }

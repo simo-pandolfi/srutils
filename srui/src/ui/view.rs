@@ -22,6 +22,7 @@ use std::fmt;
 use srparams::{ParamKey, ParamKind, ParamReader, ParamRef};
 
 use super::layout::{ItemDef, Layout, ParamDef, SlotDef, ViewDef};
+use super::value::{Reading, ValueRenderType};
 use super::{ParamRenderType, RenderableLabelMode, ThemeRole};
 
 /// A view ready to be drawn.
@@ -59,6 +60,7 @@ pub enum SlotContent {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Item {
     Param(ParamView),
+    Value(ValueView),
     SubSection(SubSection),
     Header(String),
     Separator,
@@ -76,6 +78,31 @@ pub struct SubSection {
     pub beside: bool,
     /// Width relative to the sections beside it.
     pub width_units: f32,
+    /// Shown as a light at the right of the title.
+    pub value: Option<TitleValue>,
+}
+
+/// The value in the title of a section.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TitleValue {
+    /// The program knows it by this name.
+    pub name: String,
+    /// See [`View::read`].
+    pub reading: Option<Reading>,
+}
+
+/// A read-only value of a view.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ValueView {
+    /// The program knows it by this name.
+    pub name: String,
+    pub render: ValueRenderType,
+    /// The text to show: that of the layout, or the name.
+    pub label: String,
+    pub label_mode: RenderableLabelMode,
+    pub role: ThemeRole,
+    /// See [`View::read`].
+    pub reading: Option<Reading>,
 }
 
 /// A parameter of a view.
@@ -117,6 +144,26 @@ impl View {
     /// Every slot in reading order: row by row, left to right.
     pub fn slots(&self) -> impl Iterator<Item = &Slot> {
         self.rows.iter().flat_map(|r| &r.slots)
+    }
+
+    /// Gives each read-only value what it shows now: `reading` receives its name.
+    /// To be called before drawing, at every frame; without it, or with `None`,
+    /// the value is empty.
+    pub fn read(&mut self, mut reading: impl FnMut(&str) -> Option<Reading>) {
+        for slot in self.rows.iter_mut().flat_map(|r| &mut r.slots) {
+            let SlotContent::Items(items) = &mut slot.content else {
+                continue;
+            };
+            for item in items {
+                match item {
+                    Item::Value(v) => v.reading = reading(&v.name),
+                    Item::SubSection(SubSection { value: Some(v), .. }) => {
+                        v.reading = reading(&v.name);
+                    }
+                    _ => {}
+                }
+            }
+        }
     }
 
     /// Every parameter in reading order, for what a project writes before drawing.
@@ -195,8 +242,8 @@ pub enum LayoutIssue {
         table: String,
         choice: String,
     },
-    /// A custom slot or item the project does not draw ([`Layout::check`]
-    /// only).
+    /// A custom slot or item, or a value, that the project does not know
+    /// ([`Layout::check`] only).
     UnknownCustom {
         slot: String,
         name: String,
@@ -251,7 +298,7 @@ impl fmt::Display for LayoutIssue {
                 )
             }
             Self::UnknownCustom { slot, name } => {
-                write!(f, "slot \"{slot}\": nobody draws \"{name}\"")
+                write!(f, "slot \"{slot}\": the program does not know \"{name}\"")
             }
         }
     }
@@ -309,7 +356,8 @@ impl Layout {
     }
 
     /// Every issue of the layout, including slots that no view shows, for a
-    /// test of the project. `custom`: the custom slots and items it draws.
+    /// test of the project. `custom`: the custom slots and items it draws, and
+    /// the values it gives.
     pub fn check(&self, params: &impl ParamReader, custom: &[&str]) -> Vec<LayoutIssue> {
         let mut issues = Vec::new();
         self.check_choices(params, &mut issues);
@@ -328,6 +376,8 @@ impl Layout {
             resolve_slot(self, slot, params, true, &mut issues);
             let items = slot.items.iter().filter_map(|i| match i {
                 ItemDef::Custom { name } => Some(name),
+                ItemDef::Value(v) => Some(&v.name),
+                ItemDef::SubSection { value, .. } => value.as_ref(),
                 _ => None,
             });
             for name in slot.custom.iter().chain(items) {
@@ -467,10 +517,23 @@ fn resolve_slot(
                     text,
                     beside,
                     width_units,
+                    value,
                 } => Some(Item::SubSection(SubSection {
                     title: text.clone(),
                     beside: *beside,
                     width_units: *width_units,
+                    value: value.clone().map(|name| TitleValue {
+                        name,
+                        reading: None,
+                    }),
+                })),
+                ItemDef::Value(v) => Some(Item::Value(ValueView {
+                    name: v.name.clone(),
+                    render: v.render,
+                    label: v.label.clone().unwrap_or_else(|| v.name.clone()),
+                    label_mode: v.label_mode,
+                    role: v.role,
+                    reading: None,
                 })),
                 ItemDef::Header { text } => Some(Item::Header(text.clone())),
                 ItemDef::Separator => Some(Item::Separator),

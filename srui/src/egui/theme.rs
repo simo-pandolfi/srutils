@@ -25,6 +25,7 @@ use ::egui::{Color32, Context, CornerRadius, Margin, vec2};
 
 use super::color::{oklch_adjust, oklch_color};
 pub use crate::ui::ThemeRole;
+use crate::ui::value::ValueStatus;
 
 const WIDGET_SPACING: f32 = 5.0;
 const WIDGET_GAP: f32 = 5.0;
@@ -160,6 +161,25 @@ impl LedTheme {
             led_on: Color32::from_rgb(0, 180, 60),
             led_off: Color32::from_rgb(200, 200, 210),
             led_border_normal: Color32::from_gray(120),
+        }
+    }
+}
+
+/// The colors of a [`ValueStatus`]: LED, meters and texts of the read-only values
+/// (srsynth `ProfilerTheme`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StatusTheme {
+    pub normal: Color32,
+    pub warning: Color32,
+    pub critical: Color32,
+}
+
+impl StatusTheme {
+    pub fn of(&self, status: ValueStatus) -> Color32 {
+        match status {
+            ValueStatus::Normal => self.normal,
+            ValueStatus::Warning => self.warning,
+            ValueStatus::Critical => self.critical,
         }
     }
 }
@@ -485,6 +505,7 @@ pub struct Theme {
     pub categories: [CategoryTheme; ThemeRole::COUNT],
     /// Role-independent text colors (header, errors).
     pub text: TextTheme,
+    pub status: StatusTheme,
 }
 
 impl Default for Theme {
@@ -537,6 +558,11 @@ impl Theme {
             text: TextTheme {
                 header_color: Color32::from_rgb(150, 160, 180),
                 error_text: Color32::from_rgb(230, 80, 80),
+            },
+            status: StatusTheme {
+                normal: Color32::from_rgb(80, 200, 80),
+                warning: Color32::from_rgb(200, 160, 60),
+                critical: Color32::from_rgb(180, 60, 60),
             },
             single_switch: SingleSwitchTheme {
                 on_fill: base,
@@ -644,6 +670,11 @@ impl Theme {
             text: TextTheme {
                 header_color: Color32::from_rgb(80, 80, 90),
                 error_text: Color32::from_rgb(180, 30, 30),
+            },
+            status: StatusTheme {
+                normal: Color32::from_rgb(0, 140, 60),
+                warning: Color32::from_rgb(180, 120, 0),
+                critical: Color32::from_rgb(180, 40, 40),
             },
             single_switch: SingleSwitchTheme {
                 on_fill: base,

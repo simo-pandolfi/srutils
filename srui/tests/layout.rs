@@ -14,6 +14,7 @@ use srparams::{ParamKey, ParamReader, SrParams};
 use srui::ui::flow::{Cluster, FlowMetrics, pack, sections};
 use srui::ui::focus::Focus;
 use srui::ui::layout::Layout;
+use srui::ui::value::{Reading, ValueRenderType};
 use srui::ui::view::{Item, LayoutIssue, SlotContent, SubSection};
 use srui::ui::{ParamRenderType, ThemeRole};
 
@@ -319,6 +320,7 @@ fn section(title: &str, beside: bool) -> Item {
         title: title.to_string(),
         beside,
         width_units: 2.0,
+        value: None,
     })
 }
 
@@ -572,4 +574,87 @@ fn wrong_tables_of_texts_are_reported() {
     );
     let error = Layout::from_toml("[choice_labels]\n\"osc.shape\" = 3").unwrap_err();
     assert!(error.to_string().contains("choice_tables"), "{error}");
+}
+
+/// Values are found by name, those of the titles too, and stand beside a knob.
+#[test]
+fn a_view_shows_the_values_of_the_program() {
+    let slot = |items: &str| {
+        let views = "[[views]]\nname = \"Main\"\nslots = [\"s\"]";
+        Layout::from_toml(&format!(
+            "[[slots]]\nname = \"s\"\ntitle = \"S\"\nitems = [{items}]\n{views}"
+        ))
+    };
+    let layout = slot(
+        r#"
+        { type = "SubSection", text = "A", value = "reduction" },
+        { type = "Param", param = "osc[1].level", render = "KnobMedium" },
+        { type = "Param", param = "osc[1].shape" },
+        { type = "Value", name = "osc[1].ratio", label = "Ratio" },
+        { type = "Value", name = "output", render = "Meter" },
+        { type = "Separator" },
+        "#,
+    )
+    .unwrap();
+    assert_eq!(
+        layout.check(&synth(), &["reduction", "osc[1].ratio", "output"]),
+        []
+    );
+    let unknown = |name: &str| LayoutIssue::UnknownCustom {
+        slot: "s".into(),
+        name: name.into(),
+    };
+    let issues = layout.check(&synth(), &["osc[1].ratio"]);
+    assert_eq!(issues, [unknown("reduction"), unknown("output")]);
+
+    let (mut view, _) = layout.resolve("Main", &synth(), false);
+    view.read(|name| (name != "output").then(|| Reading::text(name)));
+    let items = view.slots().next().unwrap().items();
+    let section = sections(items)[0];
+    assert_eq!(section.reading, Some(&Reading::text("reduction")));
+    let values: Vec<_> = items
+        .iter()
+        .filter_map(|i| match i {
+            Item::Value(v) => Some((v.label.as_str(), v.render, v.reading.clone())),
+            _ => None,
+        })
+        .collect();
+    let ratio = Some(Reading::text("osc[1].ratio"));
+    assert_eq!(
+        values,
+        [
+            ("Ratio", ValueRenderType::Text, ratio),
+            ("output", ValueRenderType::Meter, None)
+        ]
+    );
+    let row = Cluster::Row {
+        primaries: 0..1,
+        side: 1..4,
+    };
+    let clusters = pack(section.items, 300.0, &Points);
+    assert_eq!(clusters, [row, Cluster::Single(4)]);
+
+    for (item, expected) in [
+        (r#"{ type = "Value" }"#, "needs the field `name`"),
+        (
+            r#"{ type = "Value", name = "a", render = "KnobSmall" }"#,
+            "wrong `render`",
+        ),
+        (
+            r#"{ type = "Param", param = "osc[1].level", render = "Led" }"#,
+            "wrong `render`",
+        ),
+        (r#"{ type = "Value", name = "a", render = "Lamp" }"#, "Lamp"),
+        (
+            r#"{ type = "Value", name = "a", enable = "osc[1].level" }"#,
+            "has no field `enable`",
+        ),
+        (
+            r#"{ type = "Header", text = "a", value = "b" }"#,
+            "has no field `value`",
+        ),
+    ] {
+        let error = slot(item).unwrap_err().to_string();
+        assert!(error.contains(expected), "{item}: {error}");
+    }
 }

@@ -34,6 +34,16 @@
 //!
 //! A parameter is written with its id (D38-A), the one the host sees.
 //!
+//! What the program computes and nobody can change is a `Value`, known to the
+//! program by its name. It is drawn as a `Text`, the default, as a `Led` or as a
+//! `Meter`; `value` in a sub-section puts a light at the right of the title:
+//!
+//! ```toml
+//! { type = "Value", name = "vco[1].ratio", label = "Ratio" }
+//! { type = "Value", name = "master.level", label = "Out", render = "Meter" }
+//! { type = "SubSection", text = "Mixer", value = "mixer.gain_reduction" }
+//! ```
+//!
 //! The texts of the choices of a parameter, shorter than its own, and what the
 //! pointer says of each:
 //!
@@ -83,9 +93,12 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
+use serde::de::IntoDeserializer;
+use serde::de::value::StrDeserializer;
 use serde::{Deserialize, Deserializer};
 use srparams::ParamKey;
 
+use super::value::ValueRenderType;
 use super::{ParamRenderType, RenderableLabelMode, ThemeRole};
 
 /// Texts by choice: the key is the text the parameter itself gives to it.
@@ -153,6 +166,8 @@ pub struct SlotDef {
 #[derive(Debug, Clone, PartialEq)]
 pub enum ItemDef {
     Param(ParamDef),
+    /// Computed by the program, only shown.
+    Value(ValueDef),
     /// Title of the items that follow, until the next one.
     SubSection {
         text: String,
@@ -161,6 +176,8 @@ pub enum ItemDef {
         beside: bool,
         /// Width relative to the sub-sections beside it.
         width_units: f32,
+        /// Name of a value: a light at the right of the title.
+        value: Option<String>,
     },
     /// Text on a line of its own.
     Header {
@@ -194,6 +211,19 @@ pub struct ParamDef {
     pub role: ThemeRole,
 }
 
+/// A read-only value and how to draw it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ValueDef {
+    /// The program knows it by this name.
+    pub name: String,
+    pub render: ValueRenderType,
+    /// The name if absent.
+    pub label: Option<String>,
+    pub label_mode: RenderableLabelMode,
+    /// Its colors.
+    pub role: ThemeRole,
+}
+
 /// An item with the fields of every type. serde's own enums with a `type` field
 /// lose the position of an error: the message would point to the whole list
 /// instead of the item.
@@ -206,7 +236,8 @@ struct RawItem {
     param: Option<ParamKey>,
     #[serde(default, deserialize_with = "key")]
     enable: Option<ParamKey>,
-    render: Option<ParamRenderType>,
+    #[serde(default, deserialize_with = "render")]
+    render: Option<RawRender>,
     label: Option<String>,
     label_mode: Option<RenderableLabelMode>,
     role: Option<ThemeRole>,
@@ -214,11 +245,31 @@ struct RawItem {
     beside: Option<bool>,
     width_units: Option<f32>,
     name: Option<String>,
+    value: Option<String>,
+}
+
+/// A `render` as a parameter and as a value have it: at least one.
+#[derive(Clone, Copy)]
+struct RawRender {
+    param: Option<ParamRenderType>,
+    value: Option<ValueRenderType>,
+}
+
+fn render<'de, D: Deserializer<'de>>(d: D) -> Result<Option<RawRender>, D::Error> {
+    let name = String::deserialize(d)?;
+    let name = || -> StrDeserializer<D::Error> { name.as_str().into_deserializer() };
+    let value = ValueRenderType::deserialize(name()).ok();
+    let param = match ParamRenderType::deserialize(name()) {
+        Err(e) if value.is_none() => return Err(e),
+        param => param.ok(),
+    };
+    Ok(Some(RawRender { param, value }))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
 enum ItemKind {
     Param,
+    Value,
     SubSection,
     Header,
     Separator,
@@ -234,13 +285,14 @@ impl TryFrom<RawItem> for ItemDef {
         use ItemKind::*;
         let kind = raw.kind;
         let of_param = kind == Param;
+        let labelled = matches!(kind, Param | Value);
         for (field, present, fits) in [
             ("param", raw.param.is_some(), of_param),
             ("enable", raw.enable.is_some(), of_param),
-            ("render", raw.render.is_some(), of_param),
-            ("label", raw.label.is_some(), of_param),
-            ("label_mode", raw.label_mode.is_some(), of_param),
-            ("role", raw.role.is_some(), of_param),
+            ("render", raw.render.is_some(), labelled),
+            ("label", raw.label.is_some(), labelled),
+            ("label_mode", raw.label_mode.is_some(), labelled),
+            ("role", raw.role.is_some(), labelled),
             (
                 "text",
                 raw.text.is_some(),
@@ -248,18 +300,33 @@ impl TryFrom<RawItem> for ItemDef {
             ),
             ("beside", raw.beside.is_some(), kind == SubSection),
             ("width_units", raw.width_units.is_some(), kind == SubSection),
-            ("name", raw.name.is_some(), kind == Custom),
+            ("name", raw.name.is_some(), matches!(kind, Custom | Value)),
+            ("value", raw.value.is_some(), kind == SubSection),
         ] {
             if present && !fits {
                 return Err(format!("{kind:?} has no field `{field}`"));
             }
         }
         let missing = |field: &str| format!("{kind:?} needs the field `{field}`");
+        let unfit = || format!("a {kind:?} cannot be drawn in this way: wrong `render`");
         Ok(match kind {
             Param => Self::Param(ParamDef {
                 param: raw.param.ok_or_else(|| missing("param"))?,
                 enable: raw.enable,
-                render: raw.render.unwrap_or_default(),
+                render: match raw.render {
+                    Some(render) => render.param.ok_or_else(unfit)?,
+                    None => ParamRenderType::default(),
+                },
+                label: raw.label,
+                label_mode: raw.label_mode.unwrap_or_default(),
+                role: raw.role.unwrap_or_default(),
+            }),
+            Value => Self::Value(ValueDef {
+                name: raw.name.ok_or_else(|| missing("name"))?,
+                render: match raw.render {
+                    Some(render) => render.value.ok_or_else(unfit)?,
+                    None => ValueRenderType::default(),
+                },
                 label: raw.label,
                 label_mode: raw.label_mode.unwrap_or_default(),
                 role: raw.role.unwrap_or_default(),
@@ -268,6 +335,7 @@ impl TryFrom<RawItem> for ItemDef {
                 text: raw.text.ok_or_else(|| missing("text"))?,
                 beside: raw.beside.unwrap_or(false),
                 width_units: raw.width_units.unwrap_or_else(one),
+                value: raw.value,
             },
             Header => Self::Header {
                 text: raw.text.ok_or_else(|| missing("text"))?,

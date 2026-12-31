@@ -169,6 +169,13 @@ const HEADER_POST_GAP: f32 = 4.0;
 const HEADER_FONT_SIZE: f32 = 14.0;
 const MISSING_PARAM_ROW_HEIGHT: f32 = 18.0;
 
+const VALUE_LED_RADIUS: f32 = 5.0;
+const VALUE_METER_H: f32 = 12.0;
+const VALUE_METER_COMPACT_H: f32 = 10.0;
+const VALUE_METER_GAP: f32 = 2.0;
+const VALUE_METER_ROUNDING: f32 = 2.0;
+const VALUE_METER_PEAK_W: f32 = 1.5;
+
 /// Label sizes.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TextMetrics {
@@ -389,6 +396,20 @@ impl<const N: usize> KnobMetrics<N> {
     }
 }
 
+/// Read-only values.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ValueMetrics {
+    pub led_radius: f32,
+    /// All the bars of a meter in a row of a slot.
+    pub meter_height: f32,
+    pub meter_height_compact: f32,
+    /// Between two bars.
+    pub meter_gap: f32,
+    pub meter_rounding: f32,
+    /// Mark of the peak.
+    pub meter_peak_width: f32,
+}
+
 /// Buttons `−` and `+` of a numeric value. The standard ones are as high as
 /// egui's own widgets (`interact_size.y`).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -430,6 +451,7 @@ pub struct SlotMetrics {
     pub vslider: VSliderMetrics,
     pub knob: KnobMetrics<N_GLOW_ALPHA_WEIGHTS>,
     pub button: ButtonMetrics,
+    pub value: ValueMetrics,
     pub grid: GridMetrics,
 
     pub combo_font_size: f32,
@@ -609,6 +631,14 @@ impl SlotMetrics {
                 button_size_compact: BUTTON_SIZE_COMPACT,
                 button_padding_compact: BUTTON_PADDING_COMPACT,
                 button_font_size_compact: BUTTON_FONT_SIZE_COMPACT,
+            },
+            value: ValueMetrics {
+                led_radius: VALUE_LED_RADIUS,
+                meter_height: VALUE_METER_H,
+                meter_height_compact: VALUE_METER_COMPACT_H,
+                meter_gap: VALUE_METER_GAP,
+                meter_rounding: VALUE_METER_ROUNDING,
+                meter_peak_width: VALUE_METER_PEAK_W,
             },
             grid: GridMetrics {
                 row_spacing: GRID_ROW_SPACING,

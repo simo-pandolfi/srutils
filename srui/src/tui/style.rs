@@ -24,6 +24,10 @@ pub struct TuiStyle {
     /// Pointer of a knob.
     pub indicator: Style,
     pub separator: Style,
+    /// The read-only values, by [`ValueStatus`](crate::ui::value::ValueStatus).
+    pub normal: Style,
+    pub warning: Style,
+    pub critical: Style,
 }
 
 impl Default for TuiStyle {
@@ -40,6 +44,9 @@ impl Default for TuiStyle {
             inactive: fg(Color::DarkGray),
             indicator: fg(Color::LightGreen),
             separator: fg(Color::DarkGray),
+            normal: fg(Color::LightGreen),
+            warning: fg(Color::Yellow),
+            critical: fg(Color::LightRed),
         }
     }
 }

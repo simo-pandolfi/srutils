@@ -23,6 +23,7 @@ use srparams::nice::NiceParamTable;
 use srui::egui::theme::{Theme, ThemeKind, ThemeRole};
 use srui::egui::view::render_view;
 use srui::ui::layout::Layout;
+use srui::ui::value::{Level, Reading, ValueStatus};
 use srui_testkit::Recorder;
 
 #[derive(Enum, Debug, PartialEq, Clone, Copy)]
@@ -94,6 +95,61 @@ const WIDGETS: &str = r#"
     slots = ["rows", "cells"]
 "#;
 
+/// Every way to draw a read-only value, on a row and beside a knob; the names
+/// are those of [`reading`].
+const VALUES: &str = r#"
+    [[slots]]
+    name = "rows"
+    title = "Rows"
+    items = [
+        { type = "SubSection", text = "Normal", value = "normal" },
+        { type = "Value", name = "plain", label = "Plain" },
+        { type = "Value", name = "normal", label = "Text" },
+        { type = "Value", name = "warning", label = "Warning" },
+        { type = "Value", name = "critical", label = "Critical" },
+        { type = "Value", name = "warning", label = "Led", render = "Led" },
+        { type = "Value", name = "plain", label = "Off", render = "Led" },
+        { type = "Value", name = "normal", label = "Meter", render = "Meter" },
+        { type = "Value", name = "none", label = "None", render = "Meter" },
+    ]
+    [[slots]]
+    name = "beside"
+    title = "Beside"
+    items = [
+        { type = "SubSection", text = "Critical", value = "critical" },
+        { type = "Param", param = "voice.level", render = "KnobMedium" },
+        { type = "Param", param = "voice.shape", label = "List" },
+        { type = "Value", name = "plain", label = "Plain" },
+        { type = "Value", name = "critical", label = "Led", render = "Led" },
+        { type = "Value", name = "warning", label = "Meter", render = "Meter" },
+        { type = "SubSection", text = "No value", value = "none" },
+        { type = "EmptyLine" },
+    ]
+    [[views]]
+    name = "Main"
+    slots = ["rows", "beside"]
+"#;
+
+fn reading(name: &str) -> Option<Reading> {
+    let status = match name {
+        "plain" => None,
+        "normal" => Some(ValueStatus::Normal),
+        "warning" => Some(ValueStatus::Warning),
+        "critical" => Some(ValueStatus::Critical),
+        _ => return None,
+    };
+    let level = |level, peak| Level {
+        level,
+        peak: Some(peak),
+        status: status.unwrap_or_default(),
+    };
+    Some(Reading {
+        text: "1.5 dB".to_string(),
+        levels: vec![level(0.6, 0.8), level(0.4, 1.0)],
+        status,
+    })
+}
+
 /// One test at a time draws: keep the guard for the whole test. On Windows
 /// `egui_kittest` draws with WARP, which can crash the process (0xc0000005)
 /// when two windows are drawn together (emilk/egui#8772).
@@ -113,8 +169,9 @@ fn window(toml: &str, kind: ThemeKind, size: Vec2, scale: f32) -> Harness<'stati
     };
     let table = NiceParamTable::new(Arc::new(Root { voice })).unwrap();
     let layout = Layout::from_toml(toml).unwrap();
-    let (view, issues) = layout.resolve("Main", &table, false);
+    let (mut view, issues) = layout.resolve("Main", &table, false);
     assert_eq!(issues, []);
+    view.read(reading);
     let gui = GuiContext::new(Arc::new(Recorder::default()));
     let theme = Theme::from_kind(kind);
     let draw = move |ui: &mut Ui| {
@@ -148,11 +205,13 @@ fn every_widget_is_as_in_the_pictures() {
     // 5 lets through about 3 levels of gray in 255, and no pixel beyond that.
     let options = SnapshotOptions::new().threshold(OsThreshold::default().windows(5.0));
     let mut results = SnapshotResults::new();
-    for (kind, name) in [
-        (ThemeKind::Dark, "widgets_dark"),
-        (ThemeKind::Light, "widgets_light"),
+    for (toml, kind, name) in [
+        (WIDGETS, ThemeKind::Dark, "widgets_dark"),
+        (WIDGETS, ThemeKind::Light, "widgets_light"),
+        (VALUES, ThemeKind::Dark, "values_dark"),
+        (VALUES, ThemeKind::Light, "values_light"),
     ] {
-        let mut harness = window(WIDGETS, kind, vec2(640.0, 450.0), 1.0);
+        let mut harness = window(toml, kind, vec2(640.0, 450.0), 1.0);
         results.add(harness.try_snapshot_options(name, &options));
     }
     results.unwrap();

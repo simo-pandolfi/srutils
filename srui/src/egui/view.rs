@@ -33,10 +33,12 @@ use super::slot_colors::SlotColors;
 use super::slot_layout::SlotLayout;
 use super::slot_metrics::SlotMetrics;
 use super::slot_style::SlotStyle;
-use super::theme::Theme;
+use super::theme::{Theme, ThemeRole};
+use super::value::{draw_status_led, render_value};
 use crate::ui::WidgetDimension;
 use crate::ui::flow::{Cluster, Section, pack, sections};
-use crate::ui::view::{Item, ParamView, Slot, SlotContent, View};
+use crate::ui::value::Reading;
+use crate::ui::view::{Item, ParamView, Slot, SlotContent, ValueView, View};
 
 /// Draws `view` in the room left in `ui`.
 ///
@@ -104,6 +106,11 @@ pub fn render_view(
         }
     }
 }
+
+/// Between the light of a title and the edge of its section.
+const TITLE_LED_MARGIN: f32 = 2.0;
+/// From the bottom of a title to its middle, in font sizes.
+const TITLE_MIDDLE: f32 = 0.6;
 
 /// What every part of a slot needs.
 struct Pen<'a, C> {
@@ -219,7 +226,7 @@ impl<C: FnMut(&mut Ui, &str, &SlotStyle)> Pen<'_, C> {
             .show(ui, |ui| {
                 ui.set_min_width(ui.available_width());
                 ui.set_min_height(height);
-                self.title_and_rows(ui, title, section.items);
+                self.title_and_rows(ui, title, section.reading, section.items);
             });
     }
 
@@ -236,12 +243,26 @@ impl<C: FnMut(&mut Ui, &str, &SlotStyle)> Pen<'_, C> {
         }
     }
 
-    fn title_and_rows(&mut self, ui: &mut Ui, title: &str, items: &[Item]) {
+    fn title_and_rows(
+        &mut self,
+        ui: &mut Ui,
+        title: &str,
+        reading: Option<&Reading>,
+        items: &[Item],
+    ) {
         let font_size = self.style.layout.subsection.title_font_size;
         let color = self.style.colors.subsection.title_color;
         ui.vertical_centered(|ui| {
             ui.label(RichText::new(title).size(font_size).color(color));
         });
+        if let Some(reading) = reading {
+            let style = &self.style.widgets(ThemeRole::Main).value;
+            let center = Pos2::new(
+                ui.max_rect().right() - style.metrics.led_radius - TITLE_LED_MARGIN,
+                ui.cursor().top() - TITLE_MIDDLE * font_size,
+            );
+            draw_status_led(ui.painter(), center, reading.status, style);
+        }
         ui.add_space(self.style.metrics.subsection_title_gap);
         self.rows(ui, items);
     }
@@ -286,7 +307,12 @@ impl<C: FnMut(&mut Ui, &str, &SlotStyle)> Pen<'_, C> {
                 style: &style,
                 custom: &mut *self.custom,
             }
-            .title_and_rows(&mut ui, section.title.unwrap_or_default(), section.items);
+            .title_and_rows(
+                &mut ui,
+                section.title.unwrap_or_default(),
+                section.reading,
+                section.items,
+            );
             height = height.max(ui.min_rect().height() + chrome.y);
         }
 
@@ -308,11 +334,11 @@ impl<C: FnMut(&mut Ui, &str, &SlotStyle)> Pen<'_, C> {
                 Cluster::Single(i) => self.item(ui, &items[i]),
                 Cluster::Row { primaries, side } => {
                     let primaries = params(&items[primaries]);
-                    let side = params(&items[side]);
+                    let side = &items[side];
                     if side.is_empty() {
                         self.primaries(ui, &primaries);
                     } else {
-                        self.primaries_and_stack(ui, &primaries, &side);
+                        self.primaries_and_stack(ui, &primaries, side);
                     }
                 }
             });
@@ -324,6 +350,7 @@ impl<C: FnMut(&mut Ui, &str, &SlotStyle)> Pen<'_, C> {
         let m = &self.style.metrics;
         match item {
             Item::Param(p) => self.param(ui, p, m.widget_width, WidgetDimension::Regular),
+            Item::Value(v) => self.value(ui, v, m.widget_width, WidgetDimension::Regular),
             Item::Header(text) => {
                 ui.vertical_centered(|ui| {
                     let text = RichText::new(text).strong().size(m.header_font_size);
@@ -368,7 +395,7 @@ impl<C: FnMut(&mut Ui, &str, &SlotStyle)> Pen<'_, C> {
     }
 
     /// Primary widgets on the left, smaller ones stacked on the right.
-    fn primaries_and_stack(&self, ui: &mut Ui, primaries: &[&ParamView], side: &[&ParamView]) {
+    fn primaries_and_stack(&self, ui: &mut Ui, primaries: &[&ParamView], side: &[Item]) {
         let m = &self.style.metrics;
         let render = primaries[0].render;
         let cell = Vec2::new(
@@ -400,7 +427,7 @@ impl<C: FnMut(&mut Ui, &str, &SlotStyle)> Pen<'_, C> {
             ui.add_space((left - run) / 2.0 + m.compact_widget_spacing);
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.x = spacing;
-                for (i, p) in side.iter().enumerate() {
+                for (i, item) in side.iter().enumerate() {
                     let size = Vec2::new(room, m.text.label_height);
                     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
                     let mut row = ui.new_child(
@@ -411,7 +438,12 @@ impl<C: FnMut(&mut Ui, &str, &SlotStyle)> Pen<'_, C> {
                             .layout(Layout::left_to_right(Align::Center)),
                     );
                     let width = compact.metrics.widget_width_compact;
-                    pen.param(&mut row, p, width, WidgetDimension::Compact);
+                    match item {
+                        Item::Param(p) => pen.param(&mut row, p, width, WidgetDimension::Compact),
+                        Item::Value(v) => pen.value(&mut row, v, width, WidgetDimension::Compact),
+                        // `pack` puts nothing else there.
+                        _ => {}
+                    }
                     ui.add_space(m.compact_side_widget_gap);
                 }
             });
@@ -436,9 +468,22 @@ impl<C> Pen<'_, C> {
         let widgets = self.style.widgets(p.role);
         render_param_view(ui, self.table, p, self.setter, widgets, width, dimension);
     }
+
+    fn value(&self, ui: &mut Ui, v: &ValueView, width: f32, dimension: WidgetDimension) {
+        render_value(
+            ui,
+            &v.label,
+            v.reading.as_ref(),
+            v.render,
+            dimension,
+            v.label_mode,
+            width,
+            &self.style.widgets(v.role).value,
+        );
+    }
 }
 
-/// The parameters among `items`; [`pack`] puts nothing else on a row.
+/// The parameters among `items`; [`pack`] puts nothing else among the primaries.
 fn params(items: &[Item]) -> Vec<&ParamView> {
     items
         .iter()

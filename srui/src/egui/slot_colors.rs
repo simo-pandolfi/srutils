@@ -15,7 +15,7 @@
 
 use ::egui::Color32;
 
-use super::theme::{CategoryTheme, LedTheme, Theme, ThemeRole};
+use super::theme::{CategoryTheme, LedTheme, StatusTheme, Theme, ThemeRole};
 
 /// Role-independent text colors.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -227,6 +227,7 @@ pub struct SlotColors {
     pub single_switch: SingleSwitchColors,
     pub double_switch: DoubleSwitchColors,
     pub segment: SegmentColors,
+    pub status: StatusTheme,
 }
 
 impl Default for SlotColors {
@@ -247,6 +248,7 @@ impl SlotColors {
         let d = &t.double_switch;
         let g = &t.segmented_switch;
         Self {
+            status: t.status,
             text: TextColors {
                 header: t.text.header_color,
                 error_text: t.text.error_text,
