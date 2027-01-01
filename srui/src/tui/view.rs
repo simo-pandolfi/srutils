@@ -18,14 +18,16 @@ use srparams::ParamReader;
 
 use super::style::TuiStyle;
 use super::widget::{
-    primary_size, render_led, render_multi_select, render_primary, render_row, render_value,
-    value_text,
+    primary_size, render_led, render_multi_select, render_ordered_select, render_primary,
+    render_row, render_value, value_text,
 };
 use crate::ui::ParamRenderType;
 use crate::ui::flow::{Cluster, FlowMetrics, Section, pack, sections};
 use crate::ui::focus::Focus;
 use crate::ui::value::Reading;
-use crate::ui::view::{Item, MultiSelectView, ParamView, Slot, SlotContent, ValueView, View};
+use crate::ui::view::{
+    Item, MultiSelectView, OrderedSelectView, ParamView, Slot, SlotContent, ValueView, View,
+};
 
 /// Between two knobs, and between the knobs and what stands beside them.
 const SPACING: u16 = 1;
@@ -217,6 +219,7 @@ enum Piece<'a> {
     Row(&'a ParamView, Side),
     Value(&'a ValueView, Side),
     MultiSelect(&'a MultiSelectView),
+    OrderedSelect(&'a OrderedSelectView),
     Custom(&'a str),
 }
 
@@ -300,6 +303,7 @@ impl<'a> Plan<'a> {
                     Item::Param(p) => self.push(area, 1, Piece::Row(p, Side::Alone)),
                     Item::Value(v) => self.push(area, 1, Piece::Value(v, Side::Alone)),
                     Item::MultiSelect(m) => self.push(area, 1, Piece::MultiSelect(m)),
+                    Item::OrderedSelect(o) => self.push(area, 1, Piece::OrderedSelect(o)),
                     Item::Header(text) => self.push(full, 1, Piece::Header(text)),
                     Item::Separator => self.push(full, 1, Piece::Separator),
                     Item::EmptyLine => self.height += 1,
@@ -420,6 +424,7 @@ impl Piece<'_> {
             }
             Piece::Value(v, side) => render_value(buf, area, v, *side == Side::Beside, style),
             Piece::MultiSelect(m) => render_multi_select(buf, area, m, params, style),
+            Piece::OrderedSelect(o) => render_ordered_select(buf, area, o, params, style),
             Piece::Custom(name) => custom.draw(name, area, buf),
         }
     }

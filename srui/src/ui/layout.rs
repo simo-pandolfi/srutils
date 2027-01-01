@@ -53,6 +53,15 @@
 //!   labels = ["Osc", "Noise"], value = "mixer.levels" }
 //! ```
 //!
+//! Choices in an order that the user changes by dragging them. There is a parameter
+//! for each place, all with the same choices, the first of which means an empty
+//! place; `value` gives one level for each of the other choices:
+//!
+//! ```toml
+//! { type = "OrderedSelect", label = "Order", value = "morph.levels",
+//!   params = ["morph.slot_1", "morph.slot_2", "morph.slot_3"] }
+//! ```
+//!
 //! The texts of the choices of a parameter, shorter than its own, and what the
 //! pointer says of each:
 //!
@@ -179,6 +188,8 @@ pub enum ItemDef {
     Value(ValueDef),
     /// Bools as adjacent buttons.
     MultiSelect(MultiSelectDef),
+    /// Choices in order, as adjacent buttons.
+    OrderedSelect(OrderedSelectDef),
     /// Title of the items that follow, until the next one.
     SubSection {
         text: String,
@@ -249,6 +260,18 @@ pub struct MultiSelectDef {
     pub value: Option<String>,
 }
 
+/// Choices in order and how to draw them.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OrderedSelectDef {
+    /// The id of the parameter of each place; not empty.
+    pub params: Vec<ParamKey>,
+    /// Of the row.
+    pub label: String,
+    pub label_mode: RenderableLabelMode,
+    /// Name of a value: how much each choice is heard.
+    pub value: Option<String>,
+}
+
 /// An item with the fields of every type. serde's own enums with a `type` field
 /// lose the position of an error: the message would point to the whole list
 /// instead of the item.
@@ -300,6 +323,7 @@ enum ItemKind {
     Param,
     Value,
     MultiSelect,
+    OrderedSelect,
     SubSection,
     Header,
     Separator,
@@ -316,7 +340,8 @@ impl TryFrom<RawItem> for ItemDef {
         let kind = raw.kind;
         let of_param = kind == Param;
         let drawn = matches!(kind, Param | Value);
-        let labelled = drawn || kind == MultiSelect;
+        let list = matches!(kind, MultiSelect | OrderedSelect);
+        let labelled = drawn || list;
         for (field, present, fits) in [
             ("param", raw.param.is_some(), of_param),
             ("enable", raw.enable.is_some(), of_param),
@@ -332,12 +357,8 @@ impl TryFrom<RawItem> for ItemDef {
             ("beside", raw.beside.is_some(), kind == SubSection),
             ("width_units", raw.width_units.is_some(), kind == SubSection),
             ("name", raw.name.is_some(), matches!(kind, Custom | Value)),
-            (
-                "value",
-                raw.value.is_some(),
-                matches!(kind, SubSection | MultiSelect),
-            ),
-            ("params", !raw.params.is_empty(), kind == MultiSelect),
+            ("value", raw.value.is_some(), list || kind == SubSection),
+            ("params", !raw.params.is_empty(), list),
             ("labels", !raw.labels.is_empty(), kind == MultiSelect),
         ] {
             if present && !fits {
@@ -346,6 +367,9 @@ impl TryFrom<RawItem> for ItemDef {
         }
         let missing = |field: &str| format!("{kind:?} needs the field `{field}`");
         let unfit = || format!("a {kind:?} cannot be drawn in this way: wrong `render`");
+        if list && raw.params.is_empty() {
+            return Err(missing("params"));
+        }
         Ok(match kind {
             Param => Self::Param(ParamDef {
                 param: raw.param.ok_or_else(|| missing("param"))?,
@@ -369,9 +393,6 @@ impl TryFrom<RawItem> for ItemDef {
                 role: raw.role.unwrap_or_default(),
             }),
             MultiSelect => {
-                if raw.params.is_empty() {
-                    return Err(missing("params"));
-                }
                 if !raw.labels.is_empty() && raw.labels.len() != raw.params.len() {
                     let (labels, params) = (raw.labels.len(), raw.params.len());
                     return Err(format!("{labels} `labels` for {params} `params`"));
@@ -384,6 +405,12 @@ impl TryFrom<RawItem> for ItemDef {
                     value: raw.value,
                 })
             }
+            OrderedSelect => Self::OrderedSelect(OrderedSelectDef {
+                params: raw.params,
+                label: raw.label.unwrap_or_default(),
+                label_mode: raw.label_mode.unwrap_or_default(),
+                value: raw.value,
+            }),
             SubSection => Self::SubSection {
                 text: raw.text.ok_or_else(|| missing("text"))?,
                 beside: raw.beside.unwrap_or(false),

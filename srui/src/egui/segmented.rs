@@ -296,7 +296,7 @@ pub(super) fn draw_segment(
 const LEVEL_HOVER_DL: f32 = 0.05;
 
 /// A button without its text; returns the color of the text.
-fn draw_button(
+pub(super) fn draw_button(
     painter: &Painter,
     rect: Rect,
     state: SegmentState,

@@ -19,18 +19,21 @@ pub(crate) fn snapped<P: Param>(param: &P, target: f32) -> f32 {
 pub(crate) fn set_once<P: Param>(param: &P, setter: &ParamSetter, target: f32) {
     let target = snapped(param, target);
     if target != param.unmodulated_normalized_value() {
-        setter.begin_set_parameter(param);
-        setter.set_parameter_normalized(param, target);
-        setter.end_set_parameter(param);
+        write(param, setter, target);
     }
+}
+
+/// Writes `value` (normalized) in a gesture of its own.
+pub(crate) fn write<P: Param>(param: &P, setter: &ParamSetter, value: f32) {
+    setter.begin_set_parameter(param);
+    setter.set_parameter_normalized(param, value);
+    setter.end_set_parameter(param);
 }
 
 /// Default value, in a gesture of its own. Always written, even when the value
 /// is already there: a host recording automation gets the reset.
 pub(crate) fn reset<P: Param>(param: &P, setter: &ParamSetter) {
-    setter.begin_set_parameter(param);
-    setter.set_parameter_normalized(param, param.default_normalized_value());
-    setter.end_set_parameter(param);
+    write(param, setter, param.default_normalized_value());
 }
 
 /// State of a drag, kept in egui's memory under the widget's id. As long as it

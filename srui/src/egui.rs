@@ -42,6 +42,7 @@ pub mod knob;
 pub mod label;
 pub mod led;
 pub mod multi_select;
+pub mod ordered_select;
 pub mod param;
 pub mod segmented;
 pub mod slider;

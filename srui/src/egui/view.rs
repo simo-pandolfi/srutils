@@ -29,6 +29,7 @@ use srparams::nice::{NiceParam, NiceParamTable};
 
 use super::grid::slot_rects;
 use super::multi_select::render_multi_select;
+use super::ordered_select::render_ordered_select;
 use super::param::render_param_view;
 use super::slot_colors::SlotColors;
 use super::slot_layout::SlotLayout;
@@ -39,7 +40,9 @@ use super::value::{draw_status_led, render_value};
 use crate::ui::WidgetDimension;
 use crate::ui::flow::{Cluster, Section, pack, sections};
 use crate::ui::value::Reading;
-use crate::ui::view::{Item, MultiSelectView, ParamView, Slot, SlotContent, ValueView, View};
+use crate::ui::view::{
+    Item, MultiSelectView, OrderedSelectView, ParamView, Slot, SlotContent, ValueView, View,
+};
 
 /// Draws `view` in the room left in `ui`.
 ///
@@ -353,6 +356,7 @@ impl<C: FnMut(&mut Ui, &str, &SlotStyle)> Pen<'_, C> {
             Item::Param(p) => self.param(ui, p, m.widget_width, WidgetDimension::Regular),
             Item::Value(v) => self.value(ui, v, m.widget_width, WidgetDimension::Regular),
             Item::MultiSelect(m) => self.multi_select(ui, m),
+            Item::OrderedSelect(o) => self.ordered_select(ui, o),
             Item::Header(text) => {
                 ui.vertical_centered(|ui| {
                     let text = RichText::new(text).strong().size(m.header_font_size);
@@ -486,6 +490,28 @@ impl<C> Pen<'_, C> {
             ui,
             &v.label,
             &buttons,
+            reading.map(|r| r.levels.as_slice()),
+            self.setter,
+            v.label_mode,
+            self.style.metrics.widget_width,
+            &self.style.widgets(ThemeRole::Main).switch,
+            WidgetDimension::Regular,
+        );
+    }
+
+    fn ordered_select(&self, ui: &mut Ui, v: &OrderedSelectView) {
+        // `Layout::resolve` gives only enums.
+        let params = v.params.iter().filter_map(|p| match self.table.param(*p) {
+            NiceParam::Enum(e) => Some(e),
+            _ => None,
+        });
+        let params: Vec<_> = params.collect();
+        let reading = v.value.as_ref().and_then(|v| v.reading.as_ref());
+        render_ordered_select(
+            ui,
+            &v.label,
+            &params,
+            &v.choices,
             reading.map(|r| r.levels.as_slice()),
             self.setter,
             v.label_mode,

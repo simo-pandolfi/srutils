@@ -13,6 +13,7 @@
 //! - [`view`]: a view of the layout tied to the parameters, ready to be drawn.
 //! - [`flow`]: how the items of a slot go into sections and rows.
 //! - [`focus`]: the parameter the keyboard acts on; [`edit`]: what it does.
+//! - [`order`]: some choices in an order of their own.
 //! - [`ParamItem`]: an item written in the code instead of a file.
 //!
 //! Each toolkit gives its own measures, places the slots and draws; what is not
@@ -23,6 +24,7 @@ pub mod edit;
 pub mod flow;
 pub mod focus;
 pub mod layout;
+pub mod order;
 pub mod value;
 pub mod view;
 

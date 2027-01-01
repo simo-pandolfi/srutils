@@ -15,8 +15,9 @@ use ratatui::style::Style;
 use srparams::{ParamReader, ParamRef};
 
 use super::style::TuiStyle;
+use crate::ui::order::Order;
 use crate::ui::value::{Reading, ValueRenderType, ValueStatus};
-use crate::ui::view::{MultiSelectView, ParamView, ValueView};
+use crate::ui::view::{MultiSelectView, NamedValue, OrderedSelectView, ParamView, ValueView};
 use crate::ui::{ParamRenderType, RenderableLabelMode, short_value};
 
 /// Columns of a label on a row, without the colon.
@@ -432,17 +433,51 @@ pub fn render_multi_select(
     params: &impl ParamReader,
     style: &TuiStyle,
 ) {
+    let buttons = m.buttons.iter().enumerate();
+    let buttons = buttons.map(|(i, (p, s))| (s.as_str(), params.normalized(*p) >= 0.5, i));
+    let text = (m.label_mode == RenderableLabelMode::Left).then_some(m.label.as_str());
+    render_buttons(buf, area, text, buttons, m.value.as_ref(), style);
+}
+
+/// As [`render_multi_select`], the choices of an ordered list: those that are on
+/// in their order, then the others.
+pub fn render_ordered_select(
+    buf: &mut Buffer,
+    area: Rect,
+    o: &OrderedSelectView,
+    params: &impl ParamReader,
+    style: &TuiStyle,
+) {
+    let steps = o.choices.len().saturating_sub(1) as f32;
+    let place = |p: &ParamRef| (params.normalized(*p) * steps).round() as usize;
+    let places: Vec<usize> = o.params.iter().map(place).collect();
+    let order = Order::new(&places, o.choices.len());
+    let buttons = order.items().iter();
+    let buttons = buttons.map(|&c| (o.choices[c].text.as_str(), order.is_on(c), c - 1));
+    let text = (o.label_mode == RenderableLabelMode::Left).then_some(o.label.as_str());
+    render_buttons(buf, area, text, buttons, o.value.as_ref(), style);
+}
+
+/// Each button with its text, whether it is on, and which level it has.
+fn render_buttons<'a>(
+    buf: &mut Buffer,
+    area: Rect,
+    title: Option<&str>,
+    buttons: impl Iterator<Item = (&'a str, bool, usize)>,
+    value: Option<&NamedValue>,
+    style: &TuiStyle,
+) {
     let area = row(area, 0);
     let mut rest = area;
-    if m.label_mode == RenderableLabelMode::Left {
-        rest = label(buf, area, &m.label, false, style.label, style);
+    if let Some(title) = title {
+        rest = label(buf, area, title, false, style.label, style);
     }
-    let reading = m.value.as_ref().and_then(|v| v.reading.as_ref());
-    for (i, (p, s)) in m.buttons.iter().enumerate() {
+    let reading = value.and_then(|v| v.reading.as_ref());
+    for (s, on, i) in buttons {
         let level = reading
             .and_then(|r| r.levels.get(i))
             .map_or(0.0, |l| l.level);
-        let color = match params.normalized(*p) >= 0.5 {
+        let color = match on {
             false => style.inactive,
             true if level >= 0.5 => style.indicator,
             true => style.value,

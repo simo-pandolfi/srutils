@@ -21,7 +21,9 @@ use std::fmt;
 
 use srparams::{ParamKey, ParamKind, ParamReader, ParamRef};
 
-use super::layout::{ItemDef, Layout, MultiSelectDef, ParamDef, SlotDef, ViewDef};
+use super::layout::{
+    ItemDef, Layout, MultiSelectDef, OrderedSelectDef, ParamDef, SlotDef, ViewDef,
+};
 use super::value::{Reading, ValueRenderType};
 use super::{ParamRenderType, RenderableLabelMode, ThemeRole};
 
@@ -62,6 +64,7 @@ pub enum Item {
     Param(ParamView),
     Value(ValueView),
     MultiSelect(MultiSelectView),
+    OrderedSelect(OrderedSelectView),
     SubSection(SubSection),
     Header(String),
     Separator,
@@ -84,7 +87,7 @@ pub struct SubSection {
 }
 
 /// A value shown by something else: the title of a section, the buttons of a
-/// [`MultiSelectView`].
+/// [`MultiSelectView`], of an [`OrderedSelectView`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct NamedValue {
     /// The program knows it by this name.
@@ -101,6 +104,21 @@ pub struct MultiSelectView {
     pub label: String,
     pub label_mode: RenderableLabelMode,
     /// How much each one is heard: [`Reading::levels`], as many as the buttons.
+    pub value: Option<NamedValue>,
+}
+
+/// Choices in order as adjacent buttons: see [`Order`](super::order::Order).
+#[derive(Debug, Clone, PartialEq)]
+pub struct OrderedSelectView {
+    /// One for each place, all with the same choices; not empty.
+    pub params: Vec<ParamRef>,
+    /// Those of the first parameter, by index. The first means an empty place and
+    /// is not shown.
+    pub choices: Vec<ChoiceView>,
+    pub label: String,
+    pub label_mode: RenderableLabelMode,
+    /// How much each choice is heard: [`Reading::levels`], from the one after the
+    /// empty place, wherever it is in the order.
     pub value: Option<NamedValue>,
 }
 
@@ -171,7 +189,8 @@ impl View {
                 match item {
                     Item::Value(v) => v.reading = reading(&v.name),
                     Item::SubSection(SubSection { value: Some(v), .. })
-                    | Item::MultiSelect(MultiSelectView { value: Some(v), .. }) => {
+                    | Item::MultiSelect(MultiSelectView { value: Some(v), .. })
+                    | Item::OrderedSelect(OrderedSelectView { value: Some(v), .. }) => {
                         v.reading = reading(&v.name);
                     }
                     _ => {}
@@ -233,6 +252,12 @@ pub enum LayoutIssue {
         slot: String,
         param: ParamKey,
     },
+    /// A parameter of an `OrderedSelect` has no choices, or not those of the
+    /// first one.
+    OrderNotChoices {
+        slot: String,
+        param: ParamKey,
+    },
     /// A way to draw that does not suit the parameter, drawn as text.
     UnfitRender {
         slot: String,
@@ -289,6 +314,12 @@ impl fmt::Display for LayoutIssue {
             }
             Self::SelectNotBool { slot, param } => {
                 write!(f, "slot \"{slot}\": \"{param}\" is not a bool")
+            }
+            Self::OrderNotChoices { slot, param } => {
+                write!(
+                    f,
+                    "slot \"{slot}\": \"{param}\" has not the choices of an ordered list"
+                )
             }
             Self::UnfitRender {
                 slot,
@@ -401,6 +432,7 @@ impl Layout {
                 ItemDef::Value(v) => Some(&v.name),
                 ItemDef::SubSection { value, .. } => value.as_ref(),
                 ItemDef::MultiSelect(m) => m.value.as_ref(),
+                ItemDef::OrderedSelect(o) => o.value.as_ref(),
                 _ => None,
             });
             for name in slot.custom.iter().chain(items) {
@@ -554,6 +586,10 @@ fn resolve_slot(
                     resolve_multi_select(&def.name, m, params, show_hidden, issues)
                         .map(Item::MultiSelect)
                 }
+                ItemDef::OrderedSelect(o) => {
+                    resolve_ordered_select(layout, &def.name, o, params, show_hidden, issues)
+                        .map(Item::OrderedSelect)
+                }
                 ItemDef::Value(v) => Some(Item::Value(ValueView {
                     name: v.name.clone(),
                     render: v.render,
@@ -614,6 +650,56 @@ fn resolve_multi_select(
         label: def.label.clone(),
         label_mode: def.label_mode,
         value: value.map(|name| NamedValue {
+            name,
+            reading: None,
+        }),
+    })
+}
+
+/// `None` if a parameter is missing: the order would have a hole that nobody can
+/// fill.
+fn resolve_ordered_select(
+    layout: &Layout,
+    slot: &str,
+    def: &OrderedSelectDef,
+    params: &impl ParamReader,
+    show_hidden: bool,
+    issues: &mut Vec<LayoutIssue>,
+) -> Option<OrderedSelectView> {
+    let mut found = Vec::new();
+    let mut choices = Vec::new();
+    for key in &def.params {
+        let (slot, param) = (slot.to_string(), key.clone());
+        let Some(p) = params.find(key) else {
+            issues.push(LayoutIssue::UnknownParam { slot, param });
+            continue;
+        };
+        let own = own_choices(params, p);
+        if found.is_empty() {
+            choices.clone_from(&own);
+        }
+        if params.kind(p) != ParamKind::Enum || own != choices {
+            issues.push(LayoutIssue::OrderNotChoices { slot, param });
+        } else if show_hidden || !params.is_hidden(p) {
+            found.push(p);
+        }
+    }
+    if found.len() != def.params.len() {
+        return None;
+    }
+    let (first, key) = (*found.first()?, def.params.first()?);
+    let plain = |text| ChoiceView { text, hint: None };
+    let texts = layout.choices(key, first, params);
+    Some(OrderedSelectView {
+        params: found,
+        choices: if texts.is_empty() {
+            choices.into_iter().map(plain).collect()
+        } else {
+            texts
+        },
+        label: def.label.clone(),
+        label_mode: def.label_mode,
+        value: def.value.clone().map(|name| NamedValue {
             name,
             reading: None,
         }),

@@ -466,3 +466,29 @@ fn a_list_of_switches_shows_what_is_on() {
     }
     assert_eq!(colors(), [fg(style.indicator), fg(style.value)]);
 }
+
+/// Those that are on in their order, then the others: here the first choice,
+/// Sine, stands for an empty place.
+#[test]
+fn an_ordered_list_shows_its_order() {
+    let table = NiceParamTable::new(root()).unwrap();
+    let view = view_of(
+        &table,
+        r#"
+        [[slots]]
+        name = "a"
+        title = "A"
+        items = [{ type = "OrderedSelect", label = "Mix", params = ["voice.shape", "voice.shape"] }]
+        [[views]]
+        name = "Main"
+        slots = ["a"]
+        "#,
+    );
+    let style = TuiStyle::default();
+    let buf = draw(&table, &view, &Focus::new(&view), 40, 4);
+    let line = lines(&buf)[1].clone();
+    assert!(line.contains("Mix     : Saw Square"), "{line}");
+    let at = |s: &str| line[..line.find(s).unwrap()].chars().count() as u16;
+    assert_eq!(Some(buf[(at("Saw"), 1)].fg), style.value.fg);
+    assert_eq!(Some(buf[(at("Square"), 1)].fg), style.inactive.fg);
+}

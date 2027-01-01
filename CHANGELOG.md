@@ -36,6 +36,10 @@ Development tags are pre-release tags `v0.1.0-dev.N`.
 - `type = "MultiSelect"` in a layout file: several bools as adjacent buttons, each turned on and off by itself. With
   `value` the color of a button that is on says how much it is heard, `Reading::levels`. `render_multi_select` in egui;
   a terminal only shows it. `SegmentedSwitchTheme`: the colors of a level. `color::oklch_mix`.
+- `type = "OrderedSelect"` in a layout file: choices in an order that the user changes, one parameter for each place. A
+  click turns a choice off or on at the end, a drag moves it, `↺` gives the default order; the parameters are written on
+  release. `value` as in `MultiSelect`. `render_ordered_select` in egui; a terminal only shows it. `srui::ui::order`:
+  the rules, without a toolkit.
 - `render_segment_button`: a button that looks like a segment, for what is not a parameter.
 - Read-only values, computed by the program: `srui::ui::value::Reading`, a text, levels with their peak and a status
   (normal, warning, critical). In a layout file `type = "Value"`, drawn as `Text`, `Led` or `Meter`, also beside a knob,

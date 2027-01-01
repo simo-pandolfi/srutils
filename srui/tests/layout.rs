@@ -718,3 +718,47 @@ fn a_list_of_switches_has_its_buttons() {
         assert!(error.contains(expected), "{fields}: {error}");
     }
 }
+
+/// Every place has the same choices, with the texts of the layout; without one of
+/// them there is no list.
+#[test]
+fn an_ordered_list_has_all_its_places() {
+    let list = |fields: &str| {
+        let item = format!("{{ type = \"OrderedSelect\", {fields} }}");
+        Layout::from_toml(&format!(
+            "[[slots]]\nname = \"s\"\ntitle = \"S\"\nitems = [{item}]\n\
+             [[views]]\nname = \"Main\"\nslots = [\"s\"]\n\
+             [choice_labels.\"osc.shape\"]\n\"Saw up\" = \"/|\""
+        ))
+    };
+    let table = synth();
+    let resolved = |fields: &str| {
+        let (view, issues) = list(fields).unwrap().resolve("Main", &table, false);
+        let item = view.slots().next().unwrap().items().first().cloned();
+        (item, issues)
+    };
+    let fields = r#"params = ["osc[1].shape", "osc[2].shape"], value = "mix""#;
+    let (item, issues) = resolved(fields);
+    assert_eq!(issues, []);
+    let Some(Item::OrderedSelect(o)) = item else {
+        panic!("{item:?}");
+    };
+    assert_eq!((o.params.len(), o.value.unwrap().name), (2, "mix".into()));
+    assert!(o.choices.iter().map(|c| c.text.as_str()).eq(["Sine", "/|"]));
+    assert_eq!(list(fields).unwrap().check(&table, &["mix"]), []);
+    assert_eq!(list(fields).unwrap().check(&table, &[]).len(), 1);
+
+    let (item, issues) = resolved(r#"params = ["osc[1].shape", "osc[9].shape"]"#);
+    assert_eq!(item, None);
+    assert!(matches!(issues[..], [LayoutIssue::UnknownParam { .. }]));
+    for (fields, expected) in [
+        (r#"label = "A""#, "needs the field `params`"),
+        (
+            r#"params = ["osc[1].shape"], labels = ["A"]"#,
+            "has no field `labels`",
+        ),
+    ] {
+        let error = list(fields).unwrap_err().to_string();
+        assert!(error.contains(expected), "{fields}: {error}");
+    }
+}
