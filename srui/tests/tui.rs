@@ -6,6 +6,7 @@
 //! A view in a terminal: what is on the screen, character by character, and what
 //! the keys do. Needs the feature `tui`.
 
+use std::cell::RefCell;
 use std::sync::Arc;
 
 use nice_plug::context::gui::GuiContext;
@@ -13,8 +14,8 @@ use nice_plug::prelude::*;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::Color;
-use srparams::SrParams;
 use srparams::nice::{NiceParam, NiceParamTable};
+use srparams::{ParamKey, ParamKind, ParamReader, ParamRef, ParamWriter, SrParams};
 use srui::tui::style::TuiStyle;
 use srui::tui::view::{CustomItems, render_view, slot_rects};
 use srui::ui::edit::{Edit, edit};
@@ -241,35 +242,35 @@ fn keys_write_inside_a_gesture() {
     let setter = gui.param_setter();
     let access = table.access(&setter);
     let mut focus = Focus::new(&view);
-    let press = |focus: &Focus, e| edit(&access, focus.current().unwrap(), e);
+    let press = |focus: &mut Focus, e| edit(&access, &view, focus, e);
     let voice = &params.voice;
 
     let start = voice.level.value();
-    press(&focus, Edit::Up { fine: true });
+    press(&mut focus, Edit::Up { fine: true });
     let fine = voice.level.value() - start;
-    press(&focus, Edit::Up { fine: false });
+    press(&mut focus, Edit::Up { fine: false });
     assert!(fine > 0.0 && voice.level.value() - start > 3.0 * fine);
-    press(&focus, Edit::Reset);
+    press(&mut focus, Edit::Reset);
     assert_eq!(voice.level.value(), start);
     // Already there: nothing to write.
     let calls = recorder.calls().len();
-    press(&focus, Edit::Reset);
+    press(&mut focus, Edit::Reset);
     assert_eq!(recorder.calls().len(), calls);
     // A number has no choices: its enable parameter has.
-    press(&focus, Edit::Toggle);
+    press(&mut focus, Edit::Toggle);
     assert!(voice.on.value());
 
     focus.next_item();
-    press(&focus, Edit::Toggle);
+    press(&mut focus, Edit::Toggle);
     assert_eq!(voice.shape.value(), Shape::Square);
-    press(&focus, Edit::Toggle);
+    press(&mut focus, Edit::Toggle);
     assert_eq!(voice.shape.value(), Shape::Sine);
 
     focus.next_item();
-    press(&focus, Edit::Down { fine: false });
+    press(&mut focus, Edit::Down { fine: false });
     assert_eq!(voice.steps.value(), 2);
     let calls = recorder.calls().len();
-    press(&focus, Edit::Toggle);
+    press(&mut focus, Edit::Toggle);
     assert_eq!(recorder.calls().len(), calls);
     assert!(recorder.violations().is_empty());
 }
@@ -521,4 +522,315 @@ fn a_pitch_is_written_on_a_row() {
     }
     // 0.3148936 * 127 = 39.99.
     assert!(row(&view).contains("Note    : E 2 -1 c"), "{}", row(&view));
+}
+
+#[derive(Enum, Debug, PartialEq, Clone, Copy)]
+pub enum Place {
+    Empty,
+    Low,
+    Band,
+    High,
+}
+
+#[derive(SrParams)]
+pub struct Mix {
+    pub first: EnumParam<Place>,
+    pub second: EnumParam<Place>,
+    pub third: EnumParam<Place>,
+    pub a: BoolParam,
+    pub b: BoolParam,
+    /// MIDI notes.
+    pub cutoff: FloatParam,
+}
+
+#[derive(SrParams)]
+#[srparams(root)]
+pub struct MixRoot {
+    pub mix: Mix,
+}
+
+fn mix_root() -> Arc<MixRoot> {
+    let notes = FloatRange::Linear {
+        min: 0.0,
+        max: 127.0,
+    };
+    Arc::new(MixRoot {
+        mix: Mix {
+            first: EnumParam::new("First", Place::Low),
+            second: EnumParam::new("Second", Place::Band),
+            third: EnumParam::new("Third", Place::Empty),
+            a: BoolParam::new("A", false),
+            b: BoolParam::new("B", true),
+            cutoff: FloatParam::new("Cutoff", 71.1, notes),
+        },
+    })
+}
+
+const MIX: &str = r#"
+    [[slots]]
+    name = "a"
+    title = "S"
+    items = [
+        { type = "Param", param = "mix.a", label = "One" },
+        { type = "MultiSelect", label = "Out", params = ["mix.a", "mix.b"], labels = ["Aa", "Bb"] },
+        { type = "OrderedSelect", label = "Mix", params = ["mix.first", "mix.second", "mix.third"] },
+        { type = "Pitch", label = "Cut", note = "mix.cutoff", octave = "mix.cutoff", cents = "mix.cutoff" },
+    ]
+    [[slots]]
+    name = "b"
+    title = "T"
+    items = [{ type = "Param", param = "mix.b", label = "Two" }]
+    [[views]]
+    name = "Main"
+    slots = ["a", "b"]
+"#;
+
+/// The view of `MIX`, with the scale that only the program knows.
+fn mix_view(table: &NiceParamTable) -> View {
+    let mut view = view_of(table, MIX);
+    let scale = PitchScale {
+        first: 0.0,
+        span: 127.0,
+    };
+    for part in view.pitches_mut().flat_map(|p| p.parts_mut()) {
+        part.scale = Some(scale);
+    }
+    view
+}
+
+/// A host that gives the values back only when it is told, as at its next block
+/// of audio.
+struct Late<'a> {
+    table: &'a NiceParamTable,
+    setter: &'a ParamSetter<'a>,
+    written: RefCell<Vec<(ParamRef, f32)>>,
+}
+
+impl Late<'_> {
+    fn block(&self) {
+        let params = self.table.access(self.setter);
+        for (p, value) in self.written.take() {
+            params.set_once(p, value);
+        }
+    }
+}
+
+impl ParamReader for Late<'_> {
+    fn find(&self, key: &ParamKey) -> Option<ParamRef> {
+        self.table.find(key)
+    }
+    fn kind(&self, p: ParamRef) -> ParamKind {
+        self.table.kind(p)
+    }
+    fn normalized(&self, p: ParamRef) -> f32 {
+        self.table.normalized(p)
+    }
+    fn default_normalized(&self, p: ParamRef) -> f32 {
+        self.table.default_normalized(p)
+    }
+    fn step_count(&self, p: ParamRef) -> Option<usize> {
+        self.table.step_count(p)
+    }
+    fn step_from(&self, p: ParamRef, from: f32, next: bool, finer: bool) -> f32 {
+        self.table.step_from(p, from, next, finer)
+    }
+    fn text(&self, p: ParamRef) -> String {
+        self.table.text(p)
+    }
+    fn text_of(&self, p: ParamRef, normalized: f32) -> String {
+        self.table.text_of(p, normalized)
+    }
+    fn name(&self, p: ParamRef) -> &str {
+        self.table.name(p)
+    }
+    fn is_hidden(&self, p: ParamRef) -> bool {
+        self.table.is_hidden(p)
+    }
+}
+
+impl ParamWriter for Late<'_> {
+    fn begin(&self, _: ParamRef) {}
+    fn set_normalized(&self, p: ParamRef, normalized: f32) {
+        self.written.borrow_mut().push((p, normalized));
+    }
+    fn end(&self, _: ParamRef) {}
+}
+
+const UP: Edit = Edit::Up { fine: false };
+const DOWN: Edit = Edit::Down { fine: false };
+
+/// Enter goes inside a list, the same keys move among its buttons, and it is
+/// left where it was.
+#[test]
+fn a_list_is_entered_and_left() {
+    let params = mix_root();
+    let table = NiceParamTable::new(params.clone()).unwrap();
+    let view = mix_view(&table);
+    let gui = GuiContext::new(Arc::new(Recorder::default()));
+    let setter = gui.param_setter();
+    let access = table.access(&setter);
+    let mut focus = Focus::new(&view);
+    let press = |focus: &mut Focus, e| edit(&access, &view, focus, e);
+    // A parameter has nothing inside.
+    assert!(!focus.enter() && !focus.leave());
+
+    focus.next_item();
+    let list = focus.current();
+    // From outside it does not change.
+    press(&mut focus, UP);
+    assert!(!params.mix.a.value() && params.mix.b.value());
+    press(&mut focus, Edit::Toggle);
+    assert_eq!(focus.part(), Some(0));
+    press(&mut focus, Edit::Toggle);
+    assert!(params.mix.a.value());
+    focus.next_item();
+    press(&mut focus, DOWN);
+    assert!(!params.mix.b.value());
+    press(&mut focus, Edit::Reset);
+    assert!(params.mix.b.value() && params.mix.a.value());
+    focus.next_item();
+    assert_eq!((focus.part(), focus.current()), (Some(0), list));
+    assert!(focus.leave());
+    assert_eq!((focus.part(), focus.current()), (None, list));
+    press(&mut focus, Edit::Reset);
+    assert!(!params.mix.a.value());
+
+    // Another slot, or another parameter, leaves it.
+    focus.enter();
+    focus.next_slot();
+    assert_eq!((focus.part(), focus.current().unwrap().slot), (None, 1));
+    assert!(focus.go_to(table.get_id("mix.third").unwrap()));
+    assert_eq!(focus.current().unwrap().item, 2);
+}
+
+/// The cursor follows the choice, also when the host has not given back yet what
+/// the key before wrote.
+#[test]
+fn an_ordered_list_is_changed_by_keys() {
+    let params = mix_root();
+    let table = NiceParamTable::new(params.clone()).unwrap();
+    let view = mix_view(&table);
+    let recorder = Arc::new(Recorder::default());
+    let gui = GuiContext::new(recorder.clone());
+    let setter = gui.param_setter();
+    let host = Late {
+        table: &table,
+        setter: &setter,
+        written: RefCell::default(),
+    };
+    let mut focus = Focus::new(&view);
+    focus.go_to(table.get_id("mix.first").unwrap());
+    let press = |focus: &mut Focus, e| edit(&host, &view, focus, e);
+    let places = || {
+        let mix = &params.mix;
+        [mix.first.value(), mix.second.value(), mix.third.value()]
+    };
+    let screen = |focus: &Focus| lines(&draw(&table, &view, focus, 60, 9)).join("\n");
+
+    // Low, Band | High: High on, and twice before without waiting.
+    press(&mut focus, Edit::Toggle);
+    focus.prev_item();
+    assert_eq!(focus.part(), Some(2));
+    press(&mut focus, Edit::Earlier);
+    assert!(host.written.borrow().is_empty(), "off: it has no place");
+    press(&mut focus, Edit::Toggle);
+    press(&mut focus, Edit::Earlier);
+    press(&mut focus, Edit::Earlier);
+    assert_eq!(focus.part(), Some(0));
+    // Shown at once, and under the cursor.
+    assert!(
+        screen(&focus).contains("High Low Band"),
+        "{}",
+        screen(&focus)
+    );
+    assert!(screen(&focus).contains("[ Mix: High ]"));
+    assert_eq!(places(), [Place::Low, Place::Band, Place::Empty]);
+    host.block();
+    assert_eq!(places(), [Place::High, Place::Low, Place::Band]);
+
+    press(&mut focus, Edit::Earlier);
+    assert!(host.written.borrow().is_empty(), "already the first");
+    press(&mut focus, Edit::Later);
+    press(&mut focus, Edit::Toggle);
+    host.block();
+    assert_eq!(places(), [Place::Low, Place::Band, Place::Empty]);
+    assert_eq!(focus.part(), Some(2));
+    press(&mut focus, Edit::Toggle);
+    focus.leave();
+    press(&mut focus, Edit::Reset);
+    host.block();
+    assert_eq!(places(), [Place::Low, Place::Band, Place::Empty]);
+    assert!(recorder.violations().is_empty());
+}
+
+#[test]
+fn a_pitch_is_changed_by_keys() {
+    let params = mix_root();
+    let table = NiceParamTable::new(params.clone()).unwrap();
+    let view = mix_view(&table);
+    let gui = GuiContext::new(Arc::new(Recorder::default()));
+    let setter = gui.param_setter();
+    let access = table.access(&setter);
+    let mut focus = Focus::new(&view);
+    focus.go_to(table.get_id("mix.cutoff").unwrap());
+    let press = |focus: &mut Focus, e| {
+        edit(&access, &view, focus, e);
+        (params.mix.cutoff.value() * 100.0).round() / 100.0
+    };
+    // B 4 +10 c. Outside nothing moves.
+    assert_eq!(press(&mut focus, UP), 71.1);
+    press(&mut focus, Edit::Toggle);
+    // To the exact note, in the next octave.
+    assert_eq!(press(&mut focus, UP), 72.0);
+    assert_eq!(press(&mut focus, Edit::Toggle), 72.0);
+    assert_eq!(press(&mut focus, Edit::Reset), 71.1);
+
+    focus.next_item();
+    assert_eq!(press(&mut focus, DOWN), 59.1);
+    for _ in 0..9 {
+        press(&mut focus, DOWN);
+    }
+    assert_eq!(params.mix.cutoff.value().round(), 11.0, "the last octave");
+    press(&mut focus, Edit::Reset);
+
+    focus.next_item();
+    assert_eq!(press(&mut focus, UP), 71.15);
+    assert_eq!(press(&mut focus, Edit::Down { fine: true }), 71.14);
+    // To the next multiple.
+    assert_eq!(press(&mut focus, UP), 71.2);
+    assert_eq!(press(&mut focus, Edit::Reset), 71.0);
+    for _ in 0..12 {
+        press(&mut focus, UP);
+    }
+    assert!((params.mix.cutoff.value() - 71.499).abs() < 0.001);
+}
+
+/// The label outside, the part inside; what does not fit gives way to it.
+#[test]
+fn the_part_in_focus_is_highlighted() {
+    let table = NiceParamTable::new(mix_root()).unwrap();
+    let view = mix_view(&table);
+    let style = TuiStyle::default();
+    let mut focus = Focus::new(&view);
+    focus.go_to(table.get_id("mix.first").unwrap());
+    let marked = |focus: &Focus, width| {
+        let buf = draw(&table, &view, focus, width, 9);
+        let marked = buf
+            .content
+            .iter()
+            .filter(|c| Some(c.bg) == style.label_focus.bg);
+        marked.map(|c| c.symbol()).collect::<String>()
+    };
+    assert_eq!(marked(&focus, 60).trim(), "Mix");
+    focus.enter();
+    assert_eq!(marked(&focus, 60), "Low");
+    focus.prev_item();
+    assert_eq!(marked(&focus, 60), "High");
+    // 30 columns for two slots: the list has 4 for its buttons.
+    assert_eq!(marked(&focus, 32), "High");
+    focus.leave();
+    focus.next_item();
+    focus.enter();
+    focus.next_item();
+    assert_eq!(marked(&focus, 60), "4");
 }

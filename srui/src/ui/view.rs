@@ -157,7 +157,36 @@ pub struct PitchPart {
     pub choices: Vec<ChoiceView>,
 }
 
+impl OrderedSelectView {
+    /// The choice of each parameter.
+    pub fn places(&self, params: &impl ParamReader) -> Vec<usize> {
+        let steps = self.choices.len().saturating_sub(1) as f32;
+        let place = |p: &ParamRef| (params.normalized(*p) * steps).round() as usize;
+        self.params.iter().map(place).collect()
+    }
+}
+
+/// Which part of a [`PitchView`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PitchPartKind {
+    Note,
+    Octave,
+    Cents,
+}
+
 impl PitchView {
+    /// The parts that there are, in the order they are drawn.
+    pub fn parts(&self) -> impl Iterator<Item = (PitchPartKind, &PitchPart)> {
+        let parts = [
+            (PitchPartKind::Note, &self.note),
+            (PitchPartKind::Octave, &self.octave),
+            (PitchPartKind::Cents, &self.cents),
+        ];
+        parts
+            .into_iter()
+            .filter_map(|(kind, part)| Some((kind, part.as_ref()?)))
+    }
+
     pub fn parts_mut(&mut self) -> impl Iterator<Item = &mut PitchPart> {
         [&mut self.note, &mut self.octave, &mut self.cents]
             .into_iter()

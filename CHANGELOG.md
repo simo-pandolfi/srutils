@@ -8,6 +8,10 @@ Development tags are pre-release tags `v0.1.0-dev.N`.
 
 ### Changed
 
+- `srui::ui::edit::edit` takes the view and the `Focus`, no more the `FocusItem`; `FocusItem` has `parts`; `Edit` has
+  `Earlier` and `Later`. `srui::tui::widget`: `render_multi_select`, `render_ordered_select` and `render_pitch` take
+  where the focus is (`RowFocus`).
+- A custom slot that fills its height no longer scrolls by the 2 points of its margin (`srui::egui::view`).
 - Knobs: a value wider than the cell stays inside the slot, it was cut at the edge.
 - The repository is public. README: the current development tag, no instructions for a private repository;
   new description of `srui`.
@@ -29,6 +33,9 @@ Development tags are pre-release tags `v0.1.0-dev.N`.
 
 ### Added
 
+- Lists and frequencies from the keyboard: `MultiSelect`, `OrderedSelect` and `Pitch` are stops of the `Focus`. It goes
+  inside with `Edit::Toggle`, moves among their buttons or fields, and comes back with `Focus::leave`. In an ordered list
+  the cursor follows the choice; what was just written is shown before the host gives it back.
 - Layout files: `choice_tables`, texts of choices with a name, shared by several parameters:
   `"vco.note" = "notes"` in `choice_labels` or `choice_hints` instead of a table. `Layout::choice_label` and
   `choice_hint` find the text of a choice, for what a project draws by itself. **Breaking**: the values of

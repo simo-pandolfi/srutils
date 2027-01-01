@@ -18,8 +18,8 @@ are part of the API, so a project that imports srutils must use the same version
 
 ```toml
 [workspace.dependencies]
-srui = { git = "https://github.com/simo-pandolfi/srutils.git", tag = "v0.1.0-dev.13" }
-srparams = { git = "https://github.com/simo-pandolfi/srutils.git", tag = "v0.1.0-dev.13" }
+srui = { git = "https://github.com/simo-pandolfi/srutils.git", tag = "v0.1.0-dev.14" }
+srparams = { git = "https://github.com/simo-pandolfi/srutils.git", tag = "v0.1.0-dev.14" }
 ```
 
 Development tags (`v0.1.0-dev.N`) may change the API from one tag to the next. The crates are not on crates.io yet.

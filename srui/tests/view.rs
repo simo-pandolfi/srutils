@@ -6,7 +6,7 @@
 //! A whole view on the bench of `srui-testkit`: the widgets are where the layout
 //! says and work from there.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -291,4 +291,40 @@ fn a_click_turns_only_its_button() {
     d.double_click(Pos2::new(row.left() + 20.0, y), &mut draw);
     assert_eq!(on(), [true, true]);
     assert_eq!(recorder.violations(), Vec::<String>::new());
+}
+
+/// A custom slot that takes all its room leaves the margin below, and there is
+/// nothing to scroll.
+#[test]
+fn a_custom_slot_can_fill_its_room() {
+    let params = Arc::new(Root {
+        voice: ["BD", "CL"].map(|v| Voice {
+            level: FloatParam::new(
+                format!("{v} level"),
+                0.25,
+                FloatRange::Linear { min: 0.0, max: 1.0 },
+            ),
+            on: BoolParam::new(format!("{v} on"), false),
+        }),
+    });
+    let table = NiceParamTable::new(params).unwrap();
+    let layout = Layout::from_toml(LAYOUT).unwrap();
+    let (view, _) = layout.resolve("Main", &table, false);
+    let gui = GuiContext::new(Arc::new(Recorder::default()));
+    let setter = gui.param_setter();
+    let theme = Theme::light();
+    let top = Cell::new(0.0);
+    let mut ui_fn = |ui: &mut Ui| {
+        render_view(ui, &view, &table, &setter, &theme, |ui, name, _| {
+            if name == "pins" {
+                top.set(ui.cursor().min.y);
+                ui.allocate_space(ui.available_size());
+            }
+        });
+    };
+    let mut d = Driver::new();
+    d.frame(Vec::new(), &mut ui_fn);
+    let before = top.get();
+    d.scroll(Pos2::new(50.0, before + 20.0), -200.0, &mut ui_fn);
+    assert_eq!(top.get(), before);
 }

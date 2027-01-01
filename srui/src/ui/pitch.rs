@@ -13,7 +13,7 @@
 
 use srparams::{ParamKind, ParamReader, ParamRef};
 
-use super::view::{PitchPart, PitchView};
+use super::view::{PitchPart, PitchPartKind, PitchView};
 
 /// From C, as a host writes them.
 pub const NOTE_NAMES: [&str; 12] = [
@@ -165,6 +165,43 @@ impl PitchView {
             Some((_, pitch)) => cents_text(pitch.cents),
             None => params.text(part.param),
         })
+    }
+}
+
+/// Cents for a key, and with the fine one.
+const KEY_CENTS: f32 = 5.0;
+const KEY_CENTS_FINE: f32 = 1.0;
+
+impl PitchScale {
+    /// The value of a continuous parameter after a key on one of its parts: the
+    /// next exact note, in the next octave too; the next octave with the same
+    /// note and cents; the next multiple of 5 cents, or of 1 if `fine`. `None`
+    /// beyond the ends.
+    pub(super) fn stepped(
+        self,
+        kind: PitchPartKind,
+        normalized: f32,
+        up: bool,
+        fine: bool,
+    ) -> Option<f32> {
+        let now = self.pitch(normalized);
+        let sign = if up { 1 } else { -1 };
+        let next = match kind {
+            PitchPartKind::Note => Pitch {
+                note: now.note + sign,
+                cents: 0.0,
+            },
+            PitchPartKind::Octave => Pitch {
+                note: now.note + 12 * sign,
+                ..now
+            },
+            PitchPartKind::Cents => {
+                let step = if fine { KEY_CENTS_FINE } else { KEY_CENTS };
+                let cents = ((now.cents / step).round() + sign as f32) * step;
+                now.exact().moved(cents)
+            }
+        };
+        self.holds(&next).then(|| self.normalized(next))
     }
 }
 

@@ -18,12 +18,13 @@ use srparams::ParamReader;
 
 use super::style::TuiStyle;
 use super::widget::{
-    primary_size, render_led, render_multi_select, render_ordered_select, render_pitch,
-    render_primary, render_row, render_value, value_text,
+    RowFocus, pitch_texts, primary_size, render_led, render_multi_select, render_ordered_select,
+    render_pitch, render_primary, render_row, render_value, value_text,
 };
 use crate::ui::ParamRenderType;
 use crate::ui::flow::{Cluster, FlowMetrics, Section, pack, sections};
 use crate::ui::focus::Focus;
+use crate::ui::order::Order;
 use crate::ui::value::Reading;
 use crate::ui::view::{
     Item, MultiSelectView, OrderedSelectView, ParamView, PitchView, Slot, SlotContent, ValueView,
@@ -77,14 +78,61 @@ pub fn render_view(
     // Neighbors share a border: that of the slot in focus is drawn last.
     slots.sort_by_key(|(i, ..)| current.is_some_and(|c| c.slot == *i));
     for (i, slot, rect) in slots {
-        let focused = current
-            .filter(|c| c.slot == i)
-            .map(|c| &slot.items()[c.item]);
-        let focused = focused.and_then(|item| match item {
-            Item::Param(p) => Some(p),
-            _ => None,
+        let focused = current.filter(|c| c.slot == i).map(|c| Focused {
+            item: &slot.items()[c.item],
+            focus,
         });
         render_slot(buf, rect, slot, params, focused, style, custom);
+    }
+}
+
+/// The item in focus, with the cursor that is on it.
+#[derive(Clone, Copy)]
+struct Focused<'a> {
+    item: &'a Item,
+    focus: &'a Focus,
+}
+
+impl Focused<'_> {
+    /// Where the focus is in the list or frequency at `view`.
+    fn row<T>(&self, view: &T) -> RowFocus {
+        if !self.is(view) {
+            return RowFocus::Elsewhere;
+        }
+        self.focus.part().map_or(RowFocus::Row, RowFocus::Part)
+    }
+
+    /// Whether `view` is what the item holds, known by its place.
+    fn is<T>(&self, view: &T) -> bool {
+        let view = std::ptr::from_ref(view).cast::<()>();
+        let held = match self.item {
+            Item::Param(p) => std::ptr::from_ref(p).cast(),
+            Item::MultiSelect(m) => std::ptr::from_ref(m).cast(),
+            Item::OrderedSelect(o) => std::ptr::from_ref(o).cast(),
+            Item::Pitch(p) => std::ptr::from_ref(p).cast(),
+            _ => return false,
+        };
+        std::ptr::eq::<()>(view, held)
+    }
+
+    /// For the title of the slot: label and value, of a list only the button
+    /// under the cursor.
+    fn texts(&self, params: &impl ParamReader) -> (&str, Option<String>) {
+        let part = self.focus.part();
+        match self.item {
+            Item::Param(p) => (&p.label, Some(value_text(params, p))),
+            Item::MultiSelect(m) => {
+                let button = part.and_then(|i| m.buttons.get(i));
+                (&m.label, button.map(|(_, text)| text.clone()))
+            }
+            Item::OrderedSelect(o) => {
+                let order = self.focus.order(o, params);
+                let choice = part.and_then(|i| order.items().get(i));
+                (&o.label, choice.map(|c| o.choices[*c].text.clone()))
+            }
+            Item::Pitch(p) => (&p.label, Some(pitch_texts(p, params).join(" "))),
+            _ => ("", None),
+        }
     }
 }
 
@@ -126,7 +174,7 @@ fn render_slot(
     area: Rect,
     slot: &Slot,
     params: &impl ParamReader,
-    focused: Option<&ParamView>,
+    focused: Option<Focused>,
     style: &TuiStyle,
     custom: &mut impl CustomItems,
 ) {
@@ -136,9 +184,13 @@ fn render_slot(
         style.border
     };
     let mut title = vec![Span::styled(slot.title.clone(), border)];
-    if let Some(p) = focused {
-        title.push(Span::styled(format!(" [ {}: ", p.label), border));
-        title.push(Span::styled(value_text(params, p), style.value));
+    if let Some(f) = focused {
+        let (label, value) = f.texts(params);
+        title.push(Span::styled(format!(" [ {label}"), border));
+        if let Some(value) = value {
+            title.push(Span::styled(": ", border));
+            title.push(Span::styled(value, style.value));
+        }
         title.push(Span::styled(" ]", border));
     }
     let block = Block::bordered()
@@ -175,7 +227,7 @@ fn render_slot(
     // show everything.
     let shown = inner.height * columns;
     let middle = focused
-        .and_then(|p| plan.rect_of(p))
+        .and_then(|f| plan.rect_of(f))
         .map_or(0, |r| r.y + r.height / 2);
     let first = middle
         .saturating_sub(shown / 2)
@@ -251,12 +303,17 @@ impl<'a> Plan<'a> {
         plan
     }
 
-    /// The rect of a parameter, known by its place in the view.
-    fn rect_of(&self, p: &ParamView) -> Option<Rect> {
-        self.pieces.iter().find_map(|(rect, piece)| match piece {
-            Piece::Primary(q) | Piece::Row(q, _) => std::ptr::eq(*q, p).then_some(*rect),
-            _ => None,
-        })
+    /// The rect of what is in focus.
+    fn rect_of(&self, focused: Focused) -> Option<Rect> {
+        let is_there = |piece: &Piece| match piece {
+            Piece::Primary(p) | Piece::Row(p, _) => focused.is(*p),
+            Piece::MultiSelect(m) => focused.is(*m),
+            Piece::OrderedSelect(o) => focused.is(*o),
+            Piece::Pitch(p) => focused.is(*p),
+            _ => false,
+        };
+        let found = self.pieces.iter().find(|(_, piece)| is_there(piece));
+        found.map(|(rect, _)| *rect)
     }
 
     fn row_of_sections(&mut self, row: &[Section<'a>], width: u16, custom: &impl CustomItems) {
@@ -387,11 +444,11 @@ impl Piece<'_> {
         buf: &mut Buffer,
         area: Rect,
         params: &impl ParamReader,
-        focused: Option<&ParamView>,
+        focused: Option<Focused>,
         style: &TuiStyle,
         custom: &mut impl CustomItems,
     ) {
-        let is_focused = |p: &ParamView| focused.is_some_and(|f| std::ptr::eq(f, p));
+        let is_focused = |p: &ParamView| focused.is_some_and(|f| f.is(p));
         let width = area.width as usize;
         let line = |s: String, buf: &mut Buffer, style| {
             buf.set_stringn(area.x, area.y, s, width, style);
@@ -426,9 +483,22 @@ impl Piece<'_> {
                 render_row(buf, area, p, params, is_focused(p), compact, style);
             }
             Piece::Value(v, side) => render_value(buf, area, v, *side == Side::Beside, style),
-            Piece::MultiSelect(m) => render_multi_select(buf, area, m, params, style),
-            Piece::OrderedSelect(o) => render_ordered_select(buf, area, o, params, style),
-            Piece::Pitch(p) => render_pitch(buf, area, p, params, style),
+            Piece::MultiSelect(m) => {
+                let focus = focused.map_or(RowFocus::Elsewhere, |f| f.row(*m));
+                render_multi_select(buf, area, m, params, focus, style);
+            }
+            Piece::OrderedSelect(o) => {
+                let focus = focused.map_or(RowFocus::Elsewhere, |f| f.row(*o));
+                let order = match focused.filter(|f| f.is(*o)) {
+                    Some(f) => f.focus.order(o, params),
+                    None => Order::new(&o.places(params), o.choices.len()),
+                };
+                render_ordered_select(buf, area, o, &order, focus, style);
+            }
+            Piece::Pitch(p) => {
+                let focus = focused.map_or(RowFocus::Elsewhere, |f| f.row(*p));
+                render_pitch(buf, area, p, params, focus, style);
+            }
             Piece::Custom(name) => custom.draw(name, area, buf),
         }
     }

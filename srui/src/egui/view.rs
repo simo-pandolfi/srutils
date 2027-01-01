@@ -144,8 +144,15 @@ impl<C: FnMut(&mut Ui, &str, &SlotStyle)> Pen<'_, C> {
                         SlotContent::Items(items) => self.items(ui, items),
                         SlotContent::Custom(name) => {
                             ui.add_space(style.metrics.slot_title_gap);
-                            (self.custom)(ui, name, style);
-                            ui.add_space(f32::from(style.layout.slot_margin.bottom));
+                            // The margin is taken from the room of the content, or
+                            // one that fills the slot would make it scroll.
+                            let margin = f32::from(style.layout.slot_margin.bottom);
+                            let mut area = ui.available_rect_before_wrap();
+                            area.max.y = (area.max.y - margin).max(area.min.y);
+                            ui.scope_builder(UiBuilder::new().max_rect(area), |ui| {
+                                (self.custom)(ui, name, style);
+                            });
+                            ui.add_space(margin);
                         }
                     });
             });

@@ -19,7 +19,7 @@ use crate::ui::order::Order;
 use crate::ui::pitch::PitchField;
 use crate::ui::value::{Reading, ValueRenderType, ValueStatus};
 use crate::ui::view::{
-    MultiSelectView, NamedValue, OrderedSelectView, ParamView, PitchView, ValueView,
+    MultiSelectView, NamedValue, OrderedSelectView, ParamView, PitchPartKind, PitchView, ValueView,
 };
 use crate::ui::{ParamRenderType, RenderableLabelMode, short_value};
 
@@ -426,91 +426,145 @@ fn segments(
     }
 }
 
+/// Where the focus is in a list or in a frequency.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RowFocus {
+    Elsewhere,
+    /// On the whole of it: the label is highlighted.
+    Row,
+    /// Inside, on this part.
+    Part(usize),
+}
+
 /// Several bools on the first row of `area`: those that are on are highlighted,
-/// and the ones heard for a half or more have the color of an indicator. Only
-/// shown: a list has no keys yet, [`Focus`](crate::ui::focus::Focus) skips it.
+/// and the ones heard for a half or more have the color of an indicator.
 pub fn render_multi_select(
     buf: &mut Buffer,
     area: Rect,
     m: &MultiSelectView,
     params: &impl ParamReader,
+    focus: RowFocus,
     style: &TuiStyle,
 ) {
-    let buttons = m.buttons.iter().enumerate();
-    let buttons = buttons.map(|(i, (p, s))| (s.as_str(), params.normalized(*p) >= 0.5, i));
-    let text = (m.label_mode == RenderableLabelMode::Left).then_some(m.label.as_str());
-    render_buttons(buf, area, text, buttons, m.value.as_ref(), style);
+    let buttons = m.buttons.iter().enumerate().map(|(i, (p, text))| {
+        let on = params.normalized(*p) >= 0.5;
+        (text.clone(), button_style(on, i, m.value.as_ref(), style))
+    });
+    let rest = list_label(buf, area, &m.label, m.label_mode, focus, style);
+    parts(buf, rest, buttons.collect(), focus, style);
 }
 
 /// As [`render_multi_select`], the choices of an ordered list: those that are on
-/// in their order, then the others.
+/// in their `order`, then the others.
 pub fn render_ordered_select(
     buf: &mut Buffer,
     area: Rect,
     o: &OrderedSelectView,
-    params: &impl ParamReader,
+    order: &Order,
+    focus: RowFocus,
     style: &TuiStyle,
 ) {
-    let steps = o.choices.len().saturating_sub(1) as f32;
-    let place = |p: &ParamRef| (params.normalized(*p) * steps).round() as usize;
-    let places: Vec<usize> = o.params.iter().map(place).collect();
-    let order = Order::new(&places, o.choices.len());
-    let buttons = order.items().iter();
-    let buttons = buttons.map(|&c| (o.choices[c].text.as_str(), order.is_on(c), c - 1));
-    let text = (o.label_mode == RenderableLabelMode::Left).then_some(o.label.as_str());
-    render_buttons(buf, area, text, buttons, o.value.as_ref(), style);
+    let buttons = order.items().iter().map(|&c| {
+        let color = button_style(order.is_on(c), c - 1, o.value.as_ref(), style);
+        (o.choices[c].text.clone(), color)
+    });
+    let rest = list_label(buf, area, &o.label, o.label_mode, focus, style);
+    parts(buf, rest, buttons.collect(), focus, style);
 }
 
-/// A frequency on the first row of `area`, "G 4 +12 c". Only shown, as the lists.
+/// The text of each part of `p`, empty for one without its scale.
+pub(super) fn pitch_texts(p: &PitchView, params: &impl ParamReader) -> Vec<String> {
+    let choice = |f: PitchField| f.shown().map(|c| c.text.clone());
+    let text = |kind| match kind {
+        PitchPartKind::Note => p.note_field(params).and_then(choice),
+        PitchPartKind::Octave => p.octave_field(params).and_then(choice),
+        PitchPartKind::Cents => p.cents_text(params),
+    };
+    let texts = p.parts().map(|(kind, _)| text(kind).unwrap_or_default());
+    texts.collect()
+}
+
+/// A frequency on the first row of `area`, "G 4 +12 c".
 pub fn render_pitch(
     buf: &mut Buffer,
     area: Rect,
     p: &PitchView,
     params: &impl ParamReader,
+    focus: RowFocus,
     style: &TuiStyle,
 ) {
-    let area = row(area, 0);
-    let mut rest = area;
-    if p.label_mode == RenderableLabelMode::Left {
-        rest = label(buf, area, &p.label, false, style.label, style);
-    }
     let color = if p.dimmed {
         style.inactive
     } else {
         style.value
     };
-    let choice = |f: PitchField| f.shown().map(|c| c.text.clone());
-    let note = p.note_field(params).and_then(choice);
-    let octave = p.octave_field(params).and_then(choice);
-    for s in [note, octave, p.cents_text(params)].iter().flatten() {
-        let n = text(buf, rest, s, color, false);
-        rest = after(rest, n + 1);
+    let rest = list_label(buf, area, &p.label, p.label_mode, focus, style);
+    let texts = pitch_texts(p, params).into_iter().map(|s| (s, color));
+    parts(buf, rest, texts.collect(), focus, style);
+}
+
+/// What is left of the first row of `area` after the label; as for a parameter,
+/// a hidden one is shown with the focus.
+fn list_label(
+    buf: &mut Buffer,
+    area: Rect,
+    name: &str,
+    mode: RenderableLabelMode,
+    focus: RowFocus,
+    style: &TuiStyle,
+) -> Rect {
+    let area = row(area, 0);
+    if mode != RenderableLabelMode::Left && focus == RowFocus::Elsewhere {
+        return area;
+    }
+    let color = if focus == RowFocus::Row {
+        style.label_focus
+    } else {
+        style.label
+    };
+    label(buf, area, name, false, color, style)
+}
+
+/// Of a button: whether it is on, and how much of level `index` is heard.
+fn button_style(on: bool, index: usize, value: Option<&NamedValue>, style: &TuiStyle) -> Style {
+    let reading = value.and_then(|v| v.reading.as_ref());
+    let level = reading.and_then(|r| r.levels.get(index));
+    match on {
+        false => style.inactive,
+        true if level.is_some_and(|l| l.level >= 0.5) => style.indicator,
+        true => style.value,
     }
 }
 
-/// Each button with its text, whether it is on, and which level it has.
-fn render_buttons<'a>(
+/// Texts one after the other. If they do not fit, the first ones are left out
+/// until the one in focus is there.
+fn parts(
     buf: &mut Buffer,
     area: Rect,
-    title: Option<&str>,
-    buttons: impl Iterator<Item = (&'a str, bool, usize)>,
-    value: Option<&NamedValue>,
+    texts: Vec<(String, Style)>,
+    focus: RowFocus,
     style: &TuiStyle,
 ) {
-    let area = row(area, 0);
-    let mut rest = area;
-    if let Some(title) = title {
-        rest = label(buf, area, title, false, style.label, style);
+    let mut first = 0;
+    if let RowFocus::Part(at) = focus {
+        let width = |(s, _): &(String, Style)| s.chars().count() + 1;
+        let end = (at + 1).min(texts.len());
+        // The space after the last one is not needed.
+        while first + 1 < end
+            && texts[first..end].iter().map(width).sum::<usize>() > area.width as usize + 1
+        {
+            first += 1;
+        }
     }
-    let reading = value.and_then(|v| v.reading.as_ref());
-    for (s, on, i) in buttons {
-        let level = reading
-            .and_then(|r| r.levels.get(i))
-            .map_or(0.0, |l| l.level);
-        let color = match on {
-            false => style.inactive,
-            true if level >= 0.5 => style.indicator,
-            true => style.value,
+    let mut rest = area;
+    for (i, (s, color)) in texts.iter().enumerate().skip(first) {
+        if s.is_empty() {
+            continue;
+        }
+        let color = if focus == RowFocus::Part(i) {
+            style.label_focus
+        } else {
+            *color
         };
         let n = text(buf, rest, s, color, false);
         rest = after(rest, n + 1);
