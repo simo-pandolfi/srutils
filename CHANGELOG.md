@@ -8,6 +8,9 @@ Development tags are pre-release tags `v0.1.0-dev.N`.
 
 ### Changed
 
+- Terminal: a modulation patch (`role = "Modulation"` with `enable`) has no square, its colors tell whether it is on
+  (`TuiStyle::modulation`, `modulation_off`). A `DoubleSwitch` between Off and On has no texts: `[□  ]`, `[  ■]`; one
+  between two other values shows only the current one where both do not fit. Horizontal sliders are longer in narrow slots.
 - `srui::ui::edit::edit` takes the view and the `Focus`, no more the `FocusItem`; `FocusItem` has `parts`; `Edit` has
   `Earlier` and `Later`. `srui::tui::widget`: `render_multi_select`, `render_ordered_select` and `render_pitch` take
   where the focus is (`RowFocus`).

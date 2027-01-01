@@ -21,7 +21,7 @@ use crate::ui::value::{Reading, ValueRenderType, ValueStatus};
 use crate::ui::view::{
     MultiSelectView, NamedValue, OrderedSelectView, ParamView, PitchPartKind, PitchView, ValueView,
 };
-use crate::ui::{ParamRenderType, RenderableLabelMode, short_value};
+use crate::ui::{ParamRenderType, RenderableLabelMode, ThemeRole, short_value};
 
 /// Columns of a label on a row, without the colon.
 pub const LABEL_WIDTH: u16 = 8;
@@ -31,8 +31,8 @@ pub const LABEL_WIDTH_COMPACT: u16 = 5;
 const BAR_HEIGHT: u16 = 4;
 /// Longest bar of a horizontal slider, without its ends.
 const BAR_WIDTH: u16 = 13;
-/// Room for the value after the bar.
-const VALUE_WIDTH: u16 = 9;
+/// Room for the value after the bar, "-0.315"; more for a longer one.
+const VALUE_WIDTH: u16 = 6;
 
 /// Columns and rows of the cell of a knob or of a vertical slider, with label
 /// and value; the cell may be wider. No size for the other ways to draw.
@@ -120,6 +120,30 @@ fn enable_mark(params: &impl ParamReader, enable: Option<ParamRef>) -> Option<&'
     })
 }
 
+/// The colors of `p` and the mark of its enable parameter. A modulation patch has
+/// no mark: its colors tell whether it is on.
+fn look(
+    params: &impl ParamReader,
+    p: &ParamView,
+    style: &TuiStyle,
+) -> (TuiStyle, Option<&'static str>) {
+    let Some(enable) = p.enable.filter(|_| p.role == ThemeRole::Modulation) else {
+        return (*style, enable_mark(params, p.enable));
+    };
+    let (label, rest) = if params.normalized(enable) >= 0.5 {
+        (style.modulation, style.modulation)
+    } else {
+        (style.modulation_off, style.inactive)
+    };
+    let style = TuiStyle {
+        label,
+        value: rest,
+        indicator: rest,
+        ..*style
+    };
+    (style, None)
+}
+
 /// A knob or a vertical slider in `area`: label above, value below.
 pub fn render_primary(
     buf: &mut Buffer,
@@ -133,6 +157,8 @@ pub fn render_primary(
     if area.height < height {
         return;
     }
+    let (style, mark) = look(params, p, style);
+    let style = &style;
     let label = if focused {
         style.label_focus
     } else {
@@ -152,7 +178,6 @@ pub fn render_primary(
         ..area
     };
     let value = params.normalized(p.param).clamp(0.0, 1.0);
-    let mark = enable_mark(params, p.enable);
     match p.render {
         ParamRenderType::SliderVertical => {
             vertical_bar(buf, body, value, style);
@@ -267,6 +292,8 @@ pub fn render_row(
     compact: bool,
     style: &TuiStyle,
 ) {
+    let (style, mark) = look(params, p, style);
+    let style = &style;
     let area = row(area, 0);
     let mut rest = area;
     let shown = !matches!(
@@ -274,7 +301,7 @@ pub fn render_row(
         RenderableLabelMode::Hidden | RenderableLabelMode::Nospace
     );
     if shown || focused {
-        let name = match enable_mark(params, p.enable) {
+        let name = match mark {
             Some(mark) => format!("{mark} {}", p.label),
             None => p.label.clone(),
         };
@@ -289,12 +316,14 @@ pub fn render_row(
     let value = params.normalized(p.param).clamp(0.0, 1.0);
     match p.render {
         ParamRenderType::SliderHorizontal => {
-            let room = rest.width.saturating_sub(VALUE_WIDTH + 3);
+            let shown = value_text(params, p);
+            let value_width = VALUE_WIDTH.max(shown.chars().count() as u16);
+            let room = rest.width.saturating_sub(value_width + 3);
             if room >= 4 {
                 let n = bar(buf, rest, value, room.min(BAR_WIDTH), style);
                 rest = after(rest, n + 1);
             }
-            text(buf, rest, &value_text(params, p), style.value, false);
+            text(buf, rest, &shown, style.value, false);
         }
         ParamRenderType::SingleSwitch => {
             let on = value >= 0.5;
@@ -306,20 +335,51 @@ pub fn render_row(
             text(buf, rest, symbol, style, false);
         }
         ParamRenderType::DoubleSwitch => {
-            let (off, on) = (choice_text(params, p, 0, 1), choice_text(params, p, 1, 1));
-            let is_on = value >= 0.5;
-            let of = |active| if active { style.value } else { style.inactive };
-            let n = text(buf, rest, &off, of(!is_on), false);
-            let rest = after(rest, n + 1);
-            let switch = if is_on { "[  ■]" } else { "[■  ]" };
-            let n = text(buf, rest, switch, style.indicator, false);
-            text(buf, after(rest, n + 1), &on, of(is_on), false);
+            double_switch(buf, rest, p, params, value >= 0.5, style);
         }
         ParamRenderType::Segmented => segments(buf, rest, p, params, value, style),
         // `Text`, and what has no row of its own: a knob never gets here.
         _ => {
             text(buf, rest, &value_text(params, p), style.value, false);
         }
+    }
+}
+
+/// Off and On need no texts, the square tells them apart; two other values have
+/// theirs on the sides, or only the current one if they do not fit.
+fn double_switch(
+    buf: &mut Buffer,
+    area: Rect,
+    p: &ParamView,
+    params: &impl ParamReader,
+    is_on: bool,
+    style: &TuiStyle,
+) {
+    let (off, on) = (choice_text(params, p, 0, 1), choice_text(params, p, 1, 1));
+    if off.eq_ignore_ascii_case("off") && on.eq_ignore_ascii_case("on") {
+        let (symbol, style) = if is_on {
+            ("[  ■]", style.indicator)
+        } else {
+            ("[□  ]", style.value)
+        };
+        text(buf, area, symbol, style, false);
+        return;
+    }
+    let switch = if is_on { "[  ■]" } else { "[■  ]" };
+    if off.chars().count() + on.chars().count() + 7 > area.width as usize {
+        let current = if is_on { on } else { off };
+        text(buf, area, &current, style.value, false);
+        return;
+    }
+    let of = |active| if active { style.value } else { style.inactive };
+    let mut rest = area;
+    for (s, style) in [
+        (off.as_str(), of(!is_on)),
+        (switch, style.indicator),
+        (on.as_str(), of(is_on)),
+    ] {
+        let n = text(buf, rest, s, style, false);
+        rest = after(rest, n + 1);
     }
 }
 

@@ -24,6 +24,10 @@ pub struct TuiStyle {
     /// Pointer of a knob.
     pub indicator: Style,
     pub separator: Style,
+    /// A modulation patch that is on: label, value and pointer.
+    pub modulation: Style,
+    /// Label of a modulation patch that is off; the rest is `inactive`.
+    pub modulation_off: Style,
     /// The read-only values, by [`ValueStatus`](crate::ui::value::ValueStatus).
     pub normal: Style,
     pub warning: Style,
@@ -44,6 +48,8 @@ impl Default for TuiStyle {
             inactive: fg(Color::DarkGray),
             indicator: fg(Color::LightGreen),
             separator: fg(Color::DarkGray),
+            modulation: fg(Color::Rgb(200, 90, 90)),
+            modulation_off: fg(Color::Rgb(106, 42, 42)),
             normal: fg(Color::LightGreen),
             warning: fg(Color::Yellow),
             critical: fg(Color::LightRed),

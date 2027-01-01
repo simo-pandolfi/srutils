@@ -131,8 +131,8 @@ fn every_widget_is_drawn() {
     let expected = [
         r"┌Rows [ A long label: 0.315 ]───────┬Cells──────────────────────────────┐",
         r"│ A long …: 0.315                   │── Knobs ────────────── ── Bar ────│",
-        r"│ □ Level : [━━━┃────────] 0.315    │   Level      Level        Level   │",
-        r"│ On      : Off [■  ] On            │   \────╮     \────╮         ░░    │",
+        r"│ □ Level : [━━━━┃────────] 0.315   │   Level      Level        Level   │",
+        r"│ On      : [□  ]                   │   \────╮     \────╮         ░░    │",
         r"│ On      : [□]                     │   │  □ │     │  · │         ░░    │",
         r"│ Shape   : Sine Saw Square         │   ╰────╯     ╰────╯         ▄▄    │",
         r"│───────────────────────────────────│   0.315      0.315          ██    │",
@@ -303,6 +303,69 @@ fn the_choices_have_the_texts_of_the_layout() {
     // Also in the title, for the parameter in focus.
     assert_eq!(screen.matches("/|").count(), 3, "{screen}");
     assert!(screen.contains("Off [■  ] Go"), "{screen}");
+}
+
+/// Only the current text where both do not fit.
+#[test]
+fn a_narrow_switch_shows_the_current_value() {
+    let table = NiceParamTable::new(root()).unwrap();
+    let view = view_of(
+        &table,
+        r#"
+        [choice_labels."voice.on"]
+        Off = "Link"
+        On = "Own"
+        [[slots]]
+        name = "a"
+        title = "A"
+        items = [{ type = "Param", param = "voice.on", render = "DoubleSwitch" }]
+        [[views]]
+        name = "Main"
+        slots = ["a"]
+        "#,
+    );
+    let row = |width| lines(&draw(&table, &view, &Focus::new(&view), width, 3)).remove(1);
+    assert_eq!(row(27), "│ On      : Link [■  ] Own│");
+    assert_eq!(row(26), "│ On      : Link         │");
+}
+
+/// A modulation patch has no square: its colors tell whether it is on.
+#[test]
+fn a_modulation_is_red_when_it_is_on() {
+    let root = root();
+    let table = NiceParamTable::new(root.clone()).unwrap();
+    let view = view_of(
+        &table,
+        r#"
+        [[slots]]
+        name = "a"
+        title = "A"
+        items = [
+            { type = "Param", param = "voice.shape" },
+            { type = "Param", param = "voice.level", enable = "voice.on", render = "SliderHorizontal", role = "Modulation" },
+            { type = "Param", param = "voice.level", enable = "voice.on", render = "KnobSmall", role = "Modulation" },
+        ]
+        [[views]]
+        name = "Main"
+        slots = ["a"]
+        "#,
+    );
+    let style = TuiStyle::default();
+    let gui = GuiContext::new(Arc::new(Recorder::default()));
+    let setter = gui.param_setter();
+    for (on, label, rest) in [
+        (false, style.modulation_off, style.inactive),
+        (true, style.modulation, style.modulation),
+    ] {
+        setter.set_parameter(&root.voice.on, on);
+        let buf = draw(&table, &view, &Focus::new(&view), 40, 9);
+        let screen = lines(&buf).join("\n");
+        assert!(screen.contains("│ Level   : ["), "{screen}");
+        assert!(!screen.contains(['■', '□']), "{screen}");
+        let fg = |x, y| Some(buf[(x, y)].fg);
+        // Label and filled bar of the row.
+        assert_eq!((fg(2, 2), fg(13, 2)), (label.fg, rest.fg), "{on}");
+    }
 }
 
 /// The text that the project writes for a value, in the row and in the title.
