@@ -62,6 +62,17 @@
 //!   params = ["morph.slot_1", "morph.slot_2", "morph.slot_3"] }
 //! ```
 //!
+//! A frequency as note, octave and cents. Each part says which parameter has it:
+//! one of its own, or the same for all, a continuous one that the program knows to
+//! be a pitch. A part that is not written is not drawn. `render` is for note and
+//! octave, `Text` (a menu, the default) or `Segmented`:
+//!
+//! ```toml
+//! { type = "Pitch", label = "Note", note = "vcf.cutoff", octave = "vcf.cutoff", cents = "vcf.cutoff" }
+//! { type = "Pitch", label = "Pitch", note = "vco[1].note", octave = "vco[1].octave", cents = "vco[1].detune" }
+//! { type = "Pitch", label = "Range", octave = "vco[1].octave", render = "Segmented" }
+//! ```
+//!
 //! The texts of the choices of a parameter, shorter than its own, and what the
 //! pointer says of each:
 //!
@@ -190,6 +201,8 @@ pub enum ItemDef {
     MultiSelect(MultiSelectDef),
     /// Choices in order, as adjacent buttons.
     OrderedSelect(OrderedSelectDef),
+    /// A frequency as note, octave and cents.
+    Pitch(PitchDef),
     /// Title of the items that follow, until the next one.
     SubSection {
         text: String,
@@ -272,6 +285,20 @@ pub struct OrderedSelectDef {
     pub value: Option<String>,
 }
 
+/// A frequency and how to draw it: at least one part.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PitchDef {
+    /// The parameter that has the note.
+    pub note: Option<ParamKey>,
+    pub octave: Option<ParamKey>,
+    pub cents: Option<ParamKey>,
+    /// Of note and octave: `Text` or `Segmented`.
+    pub render: ParamRenderType,
+    /// Of the row.
+    pub label: String,
+    pub label_mode: RenderableLabelMode,
+}
+
 /// An item with the fields of every type. serde's own enums with a `type` field
 /// lose the position of an error: the message would point to the whole list
 /// instead of the item.
@@ -286,6 +313,12 @@ struct RawItem {
     enable: Option<ParamKey>,
     #[serde(default, deserialize_with = "render")]
     render: Option<RawRender>,
+    #[serde(default, deserialize_with = "key")]
+    note: Option<ParamKey>,
+    #[serde(default, deserialize_with = "key")]
+    octave: Option<ParamKey>,
+    #[serde(default, deserialize_with = "key")]
+    cents: Option<ParamKey>,
     label: Option<String>,
     label_mode: Option<RenderableLabelMode>,
     role: Option<ThemeRole>,
@@ -324,6 +357,7 @@ enum ItemKind {
     Value,
     MultiSelect,
     OrderedSelect,
+    Pitch,
     SubSection,
     Header,
     Separator,
@@ -341,11 +375,14 @@ impl TryFrom<RawItem> for ItemDef {
         let of_param = kind == Param;
         let drawn = matches!(kind, Param | Value);
         let list = matches!(kind, MultiSelect | OrderedSelect);
-        let labelled = drawn || list;
+        let labelled = drawn || list || kind == Pitch;
         for (field, present, fits) in [
             ("param", raw.param.is_some(), of_param),
             ("enable", raw.enable.is_some(), of_param),
-            ("render", raw.render.is_some(), drawn),
+            ("render", raw.render.is_some(), drawn || kind == Pitch),
+            ("note", raw.note.is_some(), kind == Pitch),
+            ("octave", raw.octave.is_some(), kind == Pitch),
+            ("cents", raw.cents.is_some(), kind == Pitch),
             ("label", raw.label.is_some(), labelled),
             ("label_mode", raw.label_mode.is_some(), labelled),
             ("role", raw.role.is_some(), drawn),
@@ -411,6 +448,26 @@ impl TryFrom<RawItem> for ItemDef {
                 label_mode: raw.label_mode.unwrap_or_default(),
                 value: raw.value,
             }),
+            Pitch => {
+                let render = match raw.render {
+                    Some(render) => render.param.ok_or_else(unfit)?,
+                    None => ParamRenderType::Text,
+                };
+                if !matches!(render, ParamRenderType::Text | ParamRenderType::Segmented) {
+                    return Err(unfit());
+                }
+                if raw.note.is_none() && raw.octave.is_none() && raw.cents.is_none() {
+                    return Err("Pitch needs one of `note`, `octave` and `cents`".to_string());
+                }
+                Self::Pitch(PitchDef {
+                    note: raw.note,
+                    octave: raw.octave,
+                    cents: raw.cents,
+                    render,
+                    label: raw.label.unwrap_or_default(),
+                    label_mode: raw.label_mode.unwrap_or_default(),
+                })
+            }
             SubSection => Self::SubSection {
                 text: raw.text.ok_or_else(|| missing("text"))?,
                 beside: raw.beside.unwrap_or(false),

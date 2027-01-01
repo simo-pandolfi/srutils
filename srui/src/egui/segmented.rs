@@ -179,45 +179,72 @@ pub fn render_segment_grid<P: Param>(
     width: f32,
     style: &SwitchStyle,
 ) -> Response {
-    let before = param.unmodulated_normalized_value();
+    let steps = param.step_count().unwrap_or(0);
+    let current = current_choice(param);
+    let current = choices.iter().position(|(index, _)| *index == current);
+    let texts: Vec<&str> = choices.iter().map(|(_, text)| text.as_str()).collect();
+    let hint = |i: usize| format!("{}: {}", param.name(), texts[i]);
+    let (mut grid, clicked) = segment_grid(ui, &texts, hint, current, false, width, style);
+    if let Some(i) = clicked {
+        let before = param.unmodulated_normalized_value();
+        gesture::set_once(param, setter, choice_normalized(choices[i].0, steps));
+        if param.unmodulated_normalized_value() != before {
+            grid.mark_changed();
+            ui.ctx().request_repaint();
+        }
+    }
+    grid
+}
+
+/// The buttons of [`render_segment_grid`], `current` lit; the one clicked in this
+/// frame.
+///
+/// - `hint`: what the pointer says of each.
+/// - `even`: more rows than one are about as long, instead of full but the last.
+pub(super) fn segment_grid(
+    ui: &mut Ui,
+    texts: &[&str],
+    hint: impl Fn(usize) -> String,
+    current: Option<usize>,
+    even: bool,
+    width: f32,
+    style: &SwitchStyle,
+) -> (Response, Option<usize>) {
     let m = &style.single_metrics;
     let gap = m.item_spacing;
-    let texts: Vec<_> = choices
+    let texts: Vec<_> = texts
         .iter()
-        .map(|(_, text)| segment_text(ui, text, width - 2.0 * GRID_TEXT_PADDING, m))
+        .map(|text| segment_text(ui, text, width - 2.0 * GRID_TEXT_PADDING, m))
         .collect();
     let widest = texts.iter().map(|t| t.size().x).fold(0.0, f32::max);
     let columns = ((width + gap) / (widest + 2.0 * GRID_TEXT_PADDING + gap)).floor();
-    let columns = (columns as usize).clamp(1, choices.len().max(1));
-    let rows = choices.len().div_ceil(columns);
+    let mut columns = (columns as usize).clamp(1, texts.len().max(1));
+    let rows = texts.len().div_ceil(columns);
+    if even {
+        columns = texts.len().div_ceil(rows.max(1)).max(1);
+    }
     let button = Vec2::new(
         (width - gap * (columns - 1) as f32) / columns as f32,
         m.height,
     );
     let height = rows as f32 * (button.y + gap) - if rows > 0 { gap } else { 0.0 };
-    let (area, mut grid) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
+    let (area, grid) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
 
-    let steps = param.step_count().unwrap_or(0);
-    // As in the row: the value of this frame, for every button alike.
-    let current = current_choice(param);
-    for (i, ((index, full), text)) in choices.iter().zip(texts).enumerate() {
+    let mut clicked = None;
+    for (i, text) in texts.into_iter().enumerate() {
         let cell = Vec2::new((i % columns) as f32, (i / columns) as f32);
         let rect = Rect::from_min_size(area.min + cell * (button + Vec2::splat(gap)), button);
-        let response = ui.interact(rect, grid.id.with(index), Sense::click());
+        let response = ui.interact(rect, grid.id.with(i), Sense::click());
         if response.clicked() {
-            gesture::set_once(param, setter, choice_normalized(*index, steps));
+            clicked = Some(i);
         }
-        let state = SegmentState::selected(*index == current);
+        let state = SegmentState::selected(current == Some(i));
         let painter = ui.painter_at(rect);
         let color = draw_button(&painter, rect, state, response.hovered(), style);
         painter.galley(rect.center() - text.size() / 2.0, text, color);
-        response.on_hover_text_at_pointer(format!("{}: {full}", param.name()));
+        response.on_hover_text_at_pointer(hint(i));
     }
-    if param.unmodulated_normalized_value() != before {
-        grid.mark_changed();
-        ui.ctx().request_repaint();
-    }
-    grid
+    (grid, clicked)
 }
 
 /// Around the text of [`render_segment_button`], left and right.

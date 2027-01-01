@@ -18,15 +18,16 @@ use srparams::ParamReader;
 
 use super::style::TuiStyle;
 use super::widget::{
-    primary_size, render_led, render_multi_select, render_ordered_select, render_primary,
-    render_row, render_value, value_text,
+    primary_size, render_led, render_multi_select, render_ordered_select, render_pitch,
+    render_primary, render_row, render_value, value_text,
 };
 use crate::ui::ParamRenderType;
 use crate::ui::flow::{Cluster, FlowMetrics, Section, pack, sections};
 use crate::ui::focus::Focus;
 use crate::ui::value::Reading;
 use crate::ui::view::{
-    Item, MultiSelectView, OrderedSelectView, ParamView, Slot, SlotContent, ValueView, View,
+    Item, MultiSelectView, OrderedSelectView, ParamView, PitchView, Slot, SlotContent, ValueView,
+    View,
 };
 
 /// Between two knobs, and between the knobs and what stands beside them.
@@ -220,6 +221,7 @@ enum Piece<'a> {
     Value(&'a ValueView, Side),
     MultiSelect(&'a MultiSelectView),
     OrderedSelect(&'a OrderedSelectView),
+    Pitch(&'a PitchView),
     Custom(&'a str),
 }
 
@@ -304,6 +306,7 @@ impl<'a> Plan<'a> {
                     Item::Value(v) => self.push(area, 1, Piece::Value(v, Side::Alone)),
                     Item::MultiSelect(m) => self.push(area, 1, Piece::MultiSelect(m)),
                     Item::OrderedSelect(o) => self.push(area, 1, Piece::OrderedSelect(o)),
+                    Item::Pitch(p) => self.push(area, 1, Piece::Pitch(p)),
                     Item::Header(text) => self.push(full, 1, Piece::Header(text)),
                     Item::Separator => self.push(full, 1, Piece::Separator),
                     Item::EmptyLine => self.height += 1,
@@ -425,6 +428,7 @@ impl Piece<'_> {
             Piece::Value(v, side) => render_value(buf, area, v, *side == Side::Beside, style),
             Piece::MultiSelect(m) => render_multi_select(buf, area, m, params, style),
             Piece::OrderedSelect(o) => render_ordered_select(buf, area, o, params, style),
+            Piece::Pitch(p) => render_pitch(buf, area, p, params, style),
             Piece::Custom(name) => custom.draw(name, area, buf),
         }
     }

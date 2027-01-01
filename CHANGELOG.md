@@ -40,6 +40,9 @@ Development tags are pre-release tags `v0.1.0-dev.N`.
   click turns a choice off or on at the end, a drag moves it, `↺` gives the default order; the parameters are written on
   release. `value` as in `MultiSelect`. `render_ordered_select` in egui; a terminal only shows it. `srui::ui::order`:
   the rules, without a toolkit.
+- `type = "Pitch"` in a layout file: a frequency as note, octave and cents, each part in a parameter of its own or all in
+  a continuous one whose scale the project writes (`View::pitches_mut`, `PitchScale`). Note and octave are menus or
+  segments. `render_pitch_view` in egui; a terminal only shows it. `srui::ui::pitch`: the same without a toolkit.
 - `render_segment_button`: a button that looks like a segment, for what is not a parameter.
 - Read-only values, computed by the program: `srui::ui::value::Reading`, a text, levels with their peak and a status
   (normal, warning, critical). In a layout file `type = "Value"`, drawn as `Text`, `Led` or `Meter`, also beside a knob,

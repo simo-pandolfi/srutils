@@ -23,6 +23,7 @@ use srparams::nice::NiceParamTable;
 use srui::egui::theme::{Theme, ThemeKind, ThemeRole};
 use srui::egui::view::render_view;
 use srui::ui::layout::Layout;
+use srui::ui::pitch::PitchScale;
 use srui::ui::value::{Level, Reading, ValueStatus};
 use srui_testkit::Recorder;
 
@@ -50,6 +51,7 @@ pub struct Voice {
     pub lit: BoolParam,
     pub shape: EnumParam<Shape>,
     pub input: EnumParam<Input>,
+    pub tune: FloatParam,
 }
 
 #[derive(SrParams)]
@@ -145,6 +147,29 @@ const VALUES: &str = r#"
     slots = ["rows", "beside"]
 "#;
 
+/// A frequency in one parameter, in parameters of its own, and as segments.
+const PITCHES: &str = r#"
+    [[slots]]
+    name = "rows"
+    title = "Pitch"
+    items = [
+        { type = "Pitch", label = "Whole", note = "voice.level", octave = "voice.level", cents = "voice.level" },
+        { type = "Pitch", label = "Own", note = "voice.input", octave = "voice.shape", cents = "voice.tune" },
+        { type = "Pitch", label_mode = "Nospace", note = "voice.input", octave = "voice.shape", cents = "voice.tune" },
+        { type = "Pitch", label = "Octave", octave = "voice.level", render = "Segmented" },
+        { type = "Pitch", label = "Note", note = "voice.level", render = "Segmented" },
+        { type = "Pitch", label = "Own", octave = "voice.shape", render = "Segmented" },
+        { type = "Pitch", label = "Cents", cents = "voice.tune" },
+    ]
+    [[slots]]
+    name = "plain"
+    title = "Plain"
+    items = [{ type = "Param", param = "voice.shape", render = "Segmented", label = "Shape" }]
+    [[views]]
+    name = "Main"
+    slots = ["rows", "plain"]
+"#;
+
 fn reading(name: &str) -> Option<Reading> {
     if name == "mix" {
         let level = |i| Level {
@@ -193,12 +218,28 @@ fn window(toml: &str, kind: ThemeKind, size: Vec2, scale: f32) -> Harness<'stati
         lit: BoolParam::new("Lit", true),
         shape: EnumParam::new("Shape", Shape::Saw),
         input: EnumParam::new("Input", Input::BP),
+        tune: FloatParam::new(
+            "Tune",
+            12.0,
+            FloatRange::Linear {
+                min: -100.0,
+                max: 100.0,
+            },
+        ),
     };
     let table = NiceParamTable::new(Arc::new(Root { voice })).unwrap();
     let layout = Layout::from_toml(toml).unwrap();
     let (mut view, issues) = layout.resolve("Main", &table, false);
     assert_eq!(issues, []);
     view.read(reading);
+    let pitches = PitchScale {
+        first: 8.0,
+        span: 127.25,
+    };
+    let level = table.get_id("voice.level");
+    for part in view.pitches_mut().flat_map(|p| p.parts_mut()) {
+        part.scale = (Some(part.param) == level).then_some(pitches);
+    }
     let gui = GuiContext::new(Arc::new(Recorder::default()));
     let theme = Theme::from_kind(kind);
     let draw = move |ui: &mut Ui| {
@@ -237,6 +278,8 @@ fn every_widget_is_as_in_the_pictures() {
         (WIDGETS, ThemeKind::Light, "widgets_light"),
         (VALUES, ThemeKind::Dark, "values_dark"),
         (VALUES, ThemeKind::Light, "values_light"),
+        (PITCHES, ThemeKind::Dark, "pitches_dark"),
+        (PITCHES, ThemeKind::Light, "pitches_light"),
     ] {
         let mut harness = window(toml, kind, vec2(640.0, 450.0), 1.0);
         results.add(harness.try_snapshot_options(name, &options));

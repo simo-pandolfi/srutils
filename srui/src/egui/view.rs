@@ -31,6 +31,7 @@ use super::grid::slot_rects;
 use super::multi_select::render_multi_select;
 use super::ordered_select::render_ordered_select;
 use super::param::render_param_view;
+use super::pitch::render_pitch_view;
 use super::slot_colors::SlotColors;
 use super::slot_layout::SlotLayout;
 use super::slot_metrics::SlotMetrics;
@@ -357,6 +358,10 @@ impl<C: FnMut(&mut Ui, &str, &SlotStyle)> Pen<'_, C> {
             Item::Value(v) => self.value(ui, v, m.widget_width, WidgetDimension::Regular),
             Item::MultiSelect(m) => self.multi_select(ui, m),
             Item::OrderedSelect(o) => self.ordered_select(ui, o),
+            Item::Pitch(p) => {
+                let widgets = self.style.widgets(ThemeRole::Main);
+                render_pitch_view(ui, self.table, p, self.setter, m.widget_width, widgets);
+            }
             Item::Header(text) => {
                 ui.vertical_centered(|ui| {
                     let text = RichText::new(text).strong().size(m.header_font_size);

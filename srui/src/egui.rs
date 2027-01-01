@@ -44,6 +44,7 @@ pub mod led;
 pub mod multi_select;
 pub mod ordered_select;
 pub mod param;
+pub mod pitch;
 pub mod segmented;
 pub mod slider;
 pub mod slider_vertical;

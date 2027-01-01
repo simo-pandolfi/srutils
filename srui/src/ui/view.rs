@@ -18,12 +18,14 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
+use std::sync::Arc;
 
 use srparams::{ParamKey, ParamKind, ParamReader, ParamRef};
 
 use super::layout::{
-    ItemDef, Layout, MultiSelectDef, OrderedSelectDef, ParamDef, SlotDef, ViewDef,
+    ItemDef, Layout, MultiSelectDef, OrderedSelectDef, ParamDef, PitchDef, SlotDef, ViewDef,
 };
+use super::pitch::{NOTE_NAMES, PitchScale};
 use super::value::{Reading, ValueRenderType};
 use super::{ParamRenderType, RenderableLabelMode, ThemeRole};
 
@@ -65,6 +67,7 @@ pub enum Item {
     Value(ValueView),
     MultiSelect(MultiSelectView),
     OrderedSelect(OrderedSelectView),
+    Pitch(PitchView),
     SubSection(SubSection),
     Header(String),
     Separator,
@@ -120,6 +123,46 @@ pub struct OrderedSelectView {
     /// How much each choice is heard: [`Reading::levels`], from the one after the
     /// empty place, wherever it is in the order.
     pub value: Option<NamedValue>,
+}
+
+/// A frequency as note, octave and cents: see [`pitch`](super::pitch).
+#[derive(Debug, Clone, PartialEq)]
+pub struct PitchView {
+    pub note: Option<PitchPart>,
+    pub octave: Option<PitchPart>,
+    pub cents: Option<PitchPart>,
+    /// How note and octave are drawn: `Text`, menus, or `Segmented`.
+    pub render: ParamRenderType,
+    pub label: String,
+    pub label_mode: RenderableLabelMode,
+    /// The 12 notes from C, for those that are in a continuous parameter: a
+    /// parameter with choices has its own texts. Never from the layout: a project
+    /// that wants others writes them before drawing.
+    pub names: Arc<[String; 12]>,
+    /// Grey: the parameters are not those of this place. Written by the project.
+    pub dimmed: bool,
+}
+
+/// Where a part of a [`PitchView`] is.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PitchPart {
+    /// An enum with a choice for each note or octave; a float that holds the whole
+    /// pitch; for the cents, also a float in cents.
+    pub param: ParamRef,
+    /// The pitches of a float that holds the whole of it. Only the project knows
+    /// it, and writes it before drawing ([`View::pitches_mut`]): without it a note
+    /// or an octave in a float is empty.
+    pub scale: Option<PitchScale>,
+    /// Of an enum, by index.
+    pub choices: Vec<ChoiceView>,
+}
+
+impl PitchView {
+    pub fn parts_mut(&mut self) -> impl Iterator<Item = &mut PitchPart> {
+        [&mut self.note, &mut self.octave, &mut self.cents]
+            .into_iter()
+            .flatten()
+    }
 }
 
 /// A read-only value of a view.
@@ -201,14 +244,25 @@ impl View {
 
     /// Every parameter in reading order, for what a project writes before drawing.
     pub fn params_mut(&mut self) -> impl Iterator<Item = &mut ParamView> {
-        let slots = self.rows.iter_mut().flat_map(|r| &mut r.slots);
-        let items = slots.flat_map(|slot| match &mut slot.content {
-            SlotContent::Items(items) => items.as_mut_slice(),
-            SlotContent::Custom(_) => &mut [],
-        });
-        items.filter_map(|item| match item {
+        self.items_mut().filter_map(|item| match item {
             Item::Param(p) => Some(p),
             _ => None,
+        })
+    }
+
+    /// As [`params_mut`](Self::params_mut), the frequencies.
+    pub fn pitches_mut(&mut self) -> impl Iterator<Item = &mut PitchView> {
+        self.items_mut().filter_map(|item| match item {
+            Item::Pitch(p) => Some(p),
+            _ => None,
+        })
+    }
+
+    fn items_mut(&mut self) -> impl Iterator<Item = &mut Item> {
+        let slots = self.rows.iter_mut().flat_map(|r| &mut r.slots);
+        slots.flat_map(|slot| match &mut slot.content {
+            SlotContent::Items(items) => items.as_mut_slice(),
+            SlotContent::Custom(_) => &mut [],
         })
     }
 }
@@ -255,6 +309,12 @@ pub enum LayoutIssue {
     /// A parameter of an `OrderedSelect` has no choices, or not those of the
     /// first one.
     OrderNotChoices {
+        slot: String,
+        param: ParamKey,
+    },
+    /// A part of a `Pitch` is not a parameter with choices or a continuous one;
+    /// for the cents, not a continuous one.
+    UnfitPitch {
         slot: String,
         param: ParamKey,
     },
@@ -320,6 +380,9 @@ impl fmt::Display for LayoutIssue {
                     f,
                     "slot \"{slot}\": \"{param}\" has not the choices of an ordered list"
                 )
+            }
+            Self::UnfitPitch { slot, param } => {
+                write!(f, "slot \"{slot}\": \"{param}\" is not a part of a pitch")
             }
             Self::UnfitRender {
                 slot,
@@ -590,6 +653,10 @@ fn resolve_slot(
                     resolve_ordered_select(layout, &def.name, o, params, show_hidden, issues)
                         .map(Item::OrderedSelect)
                 }
+                ItemDef::Pitch(p) => {
+                    resolve_pitch(layout, &def.name, p, params, show_hidden, issues)
+                        .map(Item::Pitch)
+                }
                 ItemDef::Value(v) => Some(Item::Value(ValueView {
                     name: v.name.clone(),
                     render: v.render,
@@ -688,15 +755,9 @@ fn resolve_ordered_select(
         return None;
     }
     let (first, key) = (*found.first()?, def.params.first()?);
-    let plain = |text| ChoiceView { text, hint: None };
-    let texts = layout.choices(key, first, params);
     Some(OrderedSelectView {
         params: found,
-        choices: if texts.is_empty() {
-            choices.into_iter().map(plain).collect()
-        } else {
-            texts
-        },
+        choices: choices_of(layout, key, first, params),
         label: def.label.clone(),
         label_mode: def.label_mode,
         value: def.value.clone().map(|name| NamedValue {
@@ -704,6 +765,65 @@ fn resolve_ordered_select(
             reading: None,
         }),
     })
+}
+
+/// `None` if no part is left.
+fn resolve_pitch(
+    layout: &Layout,
+    slot: &str,
+    def: &PitchDef,
+    params: &impl ParamReader,
+    show_hidden: bool,
+    issues: &mut Vec<LayoutIssue>,
+) -> Option<PitchView> {
+    let mut part = |key: &Option<ParamKey>, with_choices: bool| {
+        let key = key.as_ref()?;
+        let (slot, param) = (slot.to_string(), key.clone());
+        let Some(p) = params.find(key) else {
+            issues.push(LayoutIssue::UnknownParam { slot, param });
+            return None;
+        };
+        let choices = match params.kind(p) {
+            ParamKind::Float => Vec::new(),
+            ParamKind::Enum if with_choices => choices_of(layout, key, p, params),
+            _ => {
+                issues.push(LayoutIssue::UnfitPitch { slot, param });
+                return None;
+            }
+        };
+        (show_hidden || !params.is_hidden(p)).then_some(PitchPart {
+            param: p,
+            scale: None,
+            choices,
+        })
+    };
+    let (note, octave) = (part(&def.note, true), part(&def.octave, true));
+    let cents = part(&def.cents, false);
+    (note.is_some() || octave.is_some() || cents.is_some()).then(|| PitchView {
+        note,
+        octave,
+        cents,
+        render: def.render,
+        label: def.label.clone(),
+        label_mode: def.label_mode,
+        names: Arc::new(NOTE_NAMES.map(str::to_string)),
+        dimmed: false,
+    })
+}
+
+/// Every choice of `p`, with the texts of the layout for those that have one.
+fn choices_of(
+    layout: &Layout,
+    key: &ParamKey,
+    p: ParamRef,
+    params: &impl ParamReader,
+) -> Vec<ChoiceView> {
+    let texts = layout.choices(key, p, params);
+    if !texts.is_empty() {
+        return texts;
+    }
+    let plain = |text| ChoiceView { text, hint: None };
+    own_choices(params, p).into_iter().map(plain).collect()
 }
 
 fn resolve_param(

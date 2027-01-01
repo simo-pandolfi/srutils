@@ -14,6 +14,7 @@ use srparams::{ParamKey, ParamReader, SrParams};
 use srui::ui::flow::{Cluster, FlowMetrics, pack, sections};
 use srui::ui::focus::Focus;
 use srui::ui::layout::Layout;
+use srui::ui::pitch::PitchScale;
 use srui::ui::value::{Reading, ValueRenderType};
 use srui::ui::view::{Item, LayoutIssue, MultiSelectView, SlotContent, SubSection};
 use srui::ui::{ParamRenderType, ThemeRole};
@@ -759,6 +760,78 @@ fn an_ordered_list_has_all_its_places() {
         ),
     ] {
         let error = list(fields).unwrap_err().to_string();
+        assert!(error.contains(expected), "{fields}: {error}");
+    }
+}
+
+/// Every part where the layout says; one that does not suit is left out.
+#[test]
+fn a_pitch_has_its_parts() {
+    let pitch = |fields: &str| {
+        let item = format!("{{ type = \"Pitch\", {fields} }}");
+        Layout::from_toml(&format!(
+            "[[slots]]\nname = \"s\"\ntitle = \"S\"\nitems = [{item}]\n\
+             [[views]]\nname = \"Main\"\nslots = [\"s\"]"
+        ))
+    };
+    let table = synth();
+    let resolved = |fields: &str| {
+        let (mut view, issues) = pitch(fields).unwrap().resolve("Main", &table, false);
+        (view.pitches_mut().next().cloned(), issues)
+    };
+    let (p, issues) = resolved(
+        r#"label = "P", note = "osc[1].shape", octave = "osc[2].level", cents = "osc[2].level""#,
+    );
+    let mut p = p.unwrap();
+    assert_eq!(issues, []);
+    assert_eq!((p.parts_mut().count(), p.label.as_str()), (3, "P"));
+    assert_eq!(p.note.as_ref().unwrap().choices.len(), 2);
+
+    // A parameter of its own: the interval beside the name.
+    let field = p.note_field(&table).unwrap();
+    let texts: Vec<_> = field.choices.iter().map(|c| c.text.as_str()).collect();
+    assert_eq!(
+        (texts, field.current),
+        (vec!["Sine +0", "Saw up +1"], Some(0))
+    );
+    assert_eq!(field.choices[1].normalized, 1.0);
+    // A float says nothing without its scale: 48 to 72, in the middle 60.
+    assert_eq!(p.octave_field(&table), None);
+    for part in p.parts_mut() {
+        part.scale = Some(PitchScale {
+            first: 48.0,
+            span: 24.0,
+        });
+    }
+    let field = p.octave_field(&table).unwrap();
+    let texts: Vec<_> = field.choices.iter().map(|c| c.text.as_str()).collect();
+    assert_eq!((texts, field.current), (vec!["3", "4", "5"], Some(1)));
+    assert_eq!(p.cents_text(&table).as_deref(), Some("+0 c"));
+
+    let (p, issues) = resolved(r#"note = "osc[9].shape", cents = "osc[1].shape""#);
+    assert_eq!(p, None);
+    assert!(matches!(
+        issues[..],
+        [
+            LayoutIssue::UnknownParam { .. },
+            LayoutIssue::UnfitPitch { .. }
+        ]
+    ));
+    for (fields, expected) in [
+        (
+            r#"label = "A""#,
+            "needs one of `note`, `octave` and `cents`",
+        ),
+        (
+            r#"note = "osc[1].shape", render = "KnobSmall""#,
+            "wrong `render`",
+        ),
+        (
+            r#"note = "osc[1].shape", param = "osc[1].shape""#,
+            "has no field `param`",
+        ),
+    ] {
+        let error = pitch(fields).unwrap_err().to_string();
         assert!(error.contains(expected), "{fields}: {error}");
     }
 }

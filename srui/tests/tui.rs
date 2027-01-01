@@ -20,6 +20,7 @@ use srui::tui::view::{CustomItems, render_view, slot_rects};
 use srui::ui::edit::{Edit, edit};
 use srui::ui::focus::Focus;
 use srui::ui::layout::Layout;
+use srui::ui::pitch::PitchScale;
 use srui::ui::value::{Level, Reading, ValueStatus};
 use srui::ui::view::View;
 use srui_testkit::Recorder;
@@ -491,4 +492,33 @@ fn an_ordered_list_shows_its_order() {
     let at = |s: &str| line[..line.find(s).unwrap()].chars().count() as u16;
     assert_eq!(Some(buf[(at("Saw"), 1)].fg), style.value.fg);
     assert_eq!(Some(buf[(at("Square"), 1)].fg), style.inactive.fg);
+}
+
+#[test]
+fn a_pitch_is_written_on_a_row() {
+    let table = NiceParamTable::new(root()).unwrap();
+    let mut view = view_of(
+        &table,
+        r#"
+        [[slots]]
+        name = "a"
+        title = "A"
+        items = [{ type = "Pitch", label = "Note", note = "voice.level", octave = "voice.level", cents = "voice.level" }]
+        [[views]]
+        name = "Main"
+        slots = ["a"]
+        "#,
+    );
+    let row = |view: &View| lines(&draw(&table, view, &Focus::new(view), 40, 4))[1].clone();
+    // The program has not said that the parameter is a pitch.
+    assert!(!row(&view).contains('#'), "{}", row(&view));
+    let scale = PitchScale {
+        first: 0.0,
+        span: 127.0,
+    };
+    for part in view.pitches_mut().flat_map(|p| p.parts_mut()) {
+        part.scale = Some(scale);
+    }
+    // 0.3148936 * 127 = 39.99.
+    assert!(row(&view).contains("Note    : E 2 -1 c"), "{}", row(&view));
 }

@@ -16,8 +16,11 @@ use srparams::{ParamReader, ParamRef};
 
 use super::style::TuiStyle;
 use crate::ui::order::Order;
+use crate::ui::pitch::PitchField;
 use crate::ui::value::{Reading, ValueRenderType, ValueStatus};
-use crate::ui::view::{MultiSelectView, NamedValue, OrderedSelectView, ParamView, ValueView};
+use crate::ui::view::{
+    MultiSelectView, NamedValue, OrderedSelectView, ParamView, PitchView, ValueView,
+};
 use crate::ui::{ParamRenderType, RenderableLabelMode, short_value};
 
 /// Columns of a label on a row, without the colon.
@@ -456,6 +459,33 @@ pub fn render_ordered_select(
     let buttons = buttons.map(|&c| (o.choices[c].text.as_str(), order.is_on(c), c - 1));
     let text = (o.label_mode == RenderableLabelMode::Left).then_some(o.label.as_str());
     render_buttons(buf, area, text, buttons, o.value.as_ref(), style);
+}
+
+/// A frequency on the first row of `area`, "G 4 +12 c". Only shown, as the lists.
+pub fn render_pitch(
+    buf: &mut Buffer,
+    area: Rect,
+    p: &PitchView,
+    params: &impl ParamReader,
+    style: &TuiStyle,
+) {
+    let area = row(area, 0);
+    let mut rest = area;
+    if p.label_mode == RenderableLabelMode::Left {
+        rest = label(buf, area, &p.label, false, style.label, style);
+    }
+    let color = if p.dimmed {
+        style.inactive
+    } else {
+        style.value
+    };
+    let choice = |f: PitchField| f.shown().map(|c| c.text.clone());
+    let note = p.note_field(params).and_then(choice);
+    let octave = p.octave_field(params).and_then(choice);
+    for s in [note, octave, p.cents_text(params)].iter().flatten() {
+        let n = text(buf, rest, s, color, false);
+        rest = after(rest, n + 1);
+    }
 }
 
 /// Each button with its text, whether it is on, and which level it has.

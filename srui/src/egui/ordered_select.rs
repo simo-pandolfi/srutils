@@ -221,7 +221,7 @@ fn buttons<P: Param>(
 
 /// `↺`, which not every font has: three quarters of a circle, open at the top
 /// left, with the head of the arrow there.
-fn draw_reset_arrow(painter: &Painter, rect: Rect, color: Color32) {
+pub(super) fn draw_reset_arrow(painter: &Painter, rect: Rect, color: Color32) {
     let (center, radius) = (rect.center(), 0.25 * rect.height());
     let stroke = Stroke::new(0.3 * radius, color);
     let at = |turns: f32| center + radius * Vec2::angled(turns * TAU);
