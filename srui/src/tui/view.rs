@@ -18,13 +18,14 @@ use srparams::ParamReader;
 
 use super::style::TuiStyle;
 use super::widget::{
-    primary_size, render_led, render_primary, render_row, render_value, value_text,
+    primary_size, render_led, render_multi_select, render_primary, render_row, render_value,
+    value_text,
 };
 use crate::ui::ParamRenderType;
 use crate::ui::flow::{Cluster, FlowMetrics, Section, pack, sections};
 use crate::ui::focus::Focus;
 use crate::ui::value::Reading;
-use crate::ui::view::{Item, ParamView, Slot, SlotContent, ValueView, View};
+use crate::ui::view::{Item, MultiSelectView, ParamView, Slot, SlotContent, ValueView, View};
 
 /// Between two knobs, and between the knobs and what stands beside them.
 const SPACING: u16 = 1;
@@ -215,6 +216,7 @@ enum Piece<'a> {
     Primary(&'a ParamView),
     Row(&'a ParamView, Side),
     Value(&'a ValueView, Side),
+    MultiSelect(&'a MultiSelectView),
     Custom(&'a str),
 }
 
@@ -297,6 +299,7 @@ impl<'a> Plan<'a> {
                 Cluster::Single(i) => match &items[i] {
                     Item::Param(p) => self.push(area, 1, Piece::Row(p, Side::Alone)),
                     Item::Value(v) => self.push(area, 1, Piece::Value(v, Side::Alone)),
+                    Item::MultiSelect(m) => self.push(area, 1, Piece::MultiSelect(m)),
                     Item::Header(text) => self.push(full, 1, Piece::Header(text)),
                     Item::Separator => self.push(full, 1, Piece::Separator),
                     Item::EmptyLine => self.height += 1,
@@ -416,6 +419,7 @@ impl Piece<'_> {
                 render_row(buf, area, p, params, is_focused(p), compact, style);
             }
             Piece::Value(v, side) => render_value(buf, area, v, *side == Side::Beside, style),
+            Piece::MultiSelect(m) => render_multi_select(buf, area, m, params, style),
             Piece::Custom(name) => custom.draw(name, area, buf),
         }
     }

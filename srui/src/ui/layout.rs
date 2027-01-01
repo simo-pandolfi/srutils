@@ -44,6 +44,15 @@
 //! { type = "SubSection", text = "Mixer", value = "mixer.gain_reduction" }
 //! ```
 //!
+//! Several on/off parameters side by side, each turned on and off by itself.
+//! `labels` are the texts of the buttons, the names of the parameters if absent;
+//! with `value` the program says how much each one is heard, one level for each:
+//!
+//! ```toml
+//! { type = "MultiSelect", label = "Sources", params = ["mixer.osc_on", "mixer.noise_on"],
+//!   labels = ["Osc", "Noise"], value = "mixer.levels" }
+//! ```
+//!
 //! The texts of the choices of a parameter, shorter than its own, and what the
 //! pointer says of each:
 //!
@@ -168,6 +177,8 @@ pub enum ItemDef {
     Param(ParamDef),
     /// Computed by the program, only shown.
     Value(ValueDef),
+    /// Bools as adjacent buttons.
+    MultiSelect(MultiSelectDef),
     /// Title of the items that follow, until the next one.
     SubSection {
         text: String,
@@ -224,6 +235,20 @@ pub struct ValueDef {
     pub role: ThemeRole,
 }
 
+/// Several bools and how to draw them.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MultiSelectDef {
+    /// Their ids, one for each button; not empty.
+    pub params: Vec<ParamKey>,
+    /// The texts of the buttons, as many; empty for the names of the parameters.
+    pub labels: Vec<String>,
+    /// Of the row.
+    pub label: String,
+    pub label_mode: RenderableLabelMode,
+    /// Name of a value: how much each one is heard.
+    pub value: Option<String>,
+}
+
 /// An item with the fields of every type. serde's own enums with a `type` field
 /// lose the position of an error: the message would point to the whole list
 /// instead of the item.
@@ -246,6 +271,10 @@ struct RawItem {
     width_units: Option<f32>,
     name: Option<String>,
     value: Option<String>,
+    #[serde(default, deserialize_with = "keys")]
+    params: Vec<ParamKey>,
+    #[serde(default)]
+    labels: Vec<String>,
 }
 
 /// A `render` as a parameter and as a value have it: at least one.
@@ -270,6 +299,7 @@ fn render<'de, D: Deserializer<'de>>(d: D) -> Result<Option<RawRender>, D::Error
 enum ItemKind {
     Param,
     Value,
+    MultiSelect,
     SubSection,
     Header,
     Separator,
@@ -285,14 +315,15 @@ impl TryFrom<RawItem> for ItemDef {
         use ItemKind::*;
         let kind = raw.kind;
         let of_param = kind == Param;
-        let labelled = matches!(kind, Param | Value);
+        let drawn = matches!(kind, Param | Value);
+        let labelled = drawn || kind == MultiSelect;
         for (field, present, fits) in [
             ("param", raw.param.is_some(), of_param),
             ("enable", raw.enable.is_some(), of_param),
-            ("render", raw.render.is_some(), labelled),
+            ("render", raw.render.is_some(), drawn),
             ("label", raw.label.is_some(), labelled),
             ("label_mode", raw.label_mode.is_some(), labelled),
-            ("role", raw.role.is_some(), labelled),
+            ("role", raw.role.is_some(), drawn),
             (
                 "text",
                 raw.text.is_some(),
@@ -301,7 +332,13 @@ impl TryFrom<RawItem> for ItemDef {
             ("beside", raw.beside.is_some(), kind == SubSection),
             ("width_units", raw.width_units.is_some(), kind == SubSection),
             ("name", raw.name.is_some(), matches!(kind, Custom | Value)),
-            ("value", raw.value.is_some(), kind == SubSection),
+            (
+                "value",
+                raw.value.is_some(),
+                matches!(kind, SubSection | MultiSelect),
+            ),
+            ("params", !raw.params.is_empty(), kind == MultiSelect),
+            ("labels", !raw.labels.is_empty(), kind == MultiSelect),
         ] {
             if present && !fits {
                 return Err(format!("{kind:?} has no field `{field}`"));
@@ -331,6 +368,22 @@ impl TryFrom<RawItem> for ItemDef {
                 label_mode: raw.label_mode.unwrap_or_default(),
                 role: raw.role.unwrap_or_default(),
             }),
+            MultiSelect => {
+                if raw.params.is_empty() {
+                    return Err(missing("params"));
+                }
+                if !raw.labels.is_empty() && raw.labels.len() != raw.params.len() {
+                    let (labels, params) = (raw.labels.len(), raw.params.len());
+                    return Err(format!("{labels} `labels` for {params} `params`"));
+                }
+                Self::MultiSelect(MultiSelectDef {
+                    params: raw.params,
+                    labels: raw.labels,
+                    label: raw.label.unwrap_or_default(),
+                    label_mode: raw.label_mode.unwrap_or_default(),
+                    value: raw.value,
+                })
+            }
             SubSection => Self::SubSection {
                 text: raw.text.ok_or_else(|| missing("text"))?,
                 beside: raw.beside.unwrap_or(false),
@@ -372,6 +425,16 @@ fn key<'de, D: Deserializer<'de>>(d: D) -> Result<Option<ParamKey>, D::Error> {
     ParamKey::parse(&id)
         .map(Some)
         .map_err(|e| serde::de::Error::custom(format!("parameter \"{id}\": {e}")))
+}
+
+fn keys<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<ParamKey>, D::Error> {
+    Vec::<String>::deserialize(d)?
+        .into_iter()
+        .map(|id| {
+            ParamKey::parse(&id)
+                .map_err(|e| serde::de::Error::custom(format!("parameter \"{id}\": {e}")))
+        })
+        .collect()
 }
 
 /// A [`ChoiceSource`] as it is written.

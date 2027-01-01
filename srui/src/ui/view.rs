@@ -21,7 +21,7 @@ use std::fmt;
 
 use srparams::{ParamKey, ParamKind, ParamReader, ParamRef};
 
-use super::layout::{ItemDef, Layout, ParamDef, SlotDef, ViewDef};
+use super::layout::{ItemDef, Layout, MultiSelectDef, ParamDef, SlotDef, ViewDef};
 use super::value::{Reading, ValueRenderType};
 use super::{ParamRenderType, RenderableLabelMode, ThemeRole};
 
@@ -61,6 +61,7 @@ pub enum SlotContent {
 pub enum Item {
     Param(ParamView),
     Value(ValueView),
+    MultiSelect(MultiSelectView),
     SubSection(SubSection),
     Header(String),
     Separator,
@@ -79,16 +80,28 @@ pub struct SubSection {
     /// Width relative to the sections beside it.
     pub width_units: f32,
     /// Shown as a light at the right of the title.
-    pub value: Option<TitleValue>,
+    pub value: Option<NamedValue>,
 }
 
-/// The value in the title of a section.
+/// A value shown by something else: the title of a section, the buttons of a
+/// [`MultiSelectView`].
 #[derive(Debug, Clone, PartialEq)]
-pub struct TitleValue {
+pub struct NamedValue {
     /// The program knows it by this name.
     pub name: String,
     /// See [`View::read`].
     pub reading: Option<Reading>,
+}
+
+/// Bools as adjacent buttons.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MultiSelectView {
+    /// Each with the text of its button; not empty.
+    pub buttons: Vec<(ParamRef, String)>,
+    pub label: String,
+    pub label_mode: RenderableLabelMode,
+    /// How much each one is heard: [`Reading::levels`], as many as the buttons.
+    pub value: Option<NamedValue>,
 }
 
 /// A read-only value of a view.
@@ -157,7 +170,8 @@ impl View {
             for item in items {
                 match item {
                     Item::Value(v) => v.reading = reading(&v.name),
-                    Item::SubSection(SubSection { value: Some(v), .. }) => {
+                    Item::SubSection(SubSection { value: Some(v), .. })
+                    | Item::MultiSelect(MultiSelectView { value: Some(v), .. }) => {
                         v.reading = reading(&v.name);
                     }
                     _ => {}
@@ -214,6 +228,11 @@ pub enum LayoutIssue {
         slot: String,
         enable: ParamKey,
     },
+    /// A parameter of a `MultiSelect` is not a bool.
+    SelectNotBool {
+        slot: String,
+        param: ParamKey,
+    },
     /// A way to draw that does not suit the parameter, drawn as text.
     UnfitRender {
         slot: String,
@@ -267,6 +286,9 @@ impl fmt::Display for LayoutIssue {
             }
             Self::EnableNotBool { slot, enable } => {
                 write!(f, "slot \"{slot}\": enable \"{enable}\" is not a bool")
+            }
+            Self::SelectNotBool { slot, param } => {
+                write!(f, "slot \"{slot}\": \"{param}\" is not a bool")
             }
             Self::UnfitRender {
                 slot,
@@ -378,6 +400,7 @@ impl Layout {
                 ItemDef::Custom { name } => Some(name),
                 ItemDef::Value(v) => Some(&v.name),
                 ItemDef::SubSection { value, .. } => value.as_ref(),
+                ItemDef::MultiSelect(m) => m.value.as_ref(),
                 _ => None,
             });
             for name in slot.custom.iter().chain(items) {
@@ -522,11 +545,15 @@ fn resolve_slot(
                     title: text.clone(),
                     beside: *beside,
                     width_units: *width_units,
-                    value: value.clone().map(|name| TitleValue {
+                    value: value.clone().map(|name| NamedValue {
                         name,
                         reading: None,
                     }),
                 })),
+                ItemDef::MultiSelect(m) => {
+                    resolve_multi_select(&def.name, m, params, show_hidden, issues)
+                        .map(Item::MultiSelect)
+                }
                 ItemDef::Value(v) => Some(Item::Value(ValueView {
                     name: v.name.clone(),
                     render: v.render,
@@ -551,6 +578,46 @@ fn resolve_slot(
         enable_wrap: def.enable_wrap,
         content,
     }
+}
+
+/// `None` if no parameter is left.
+fn resolve_multi_select(
+    slot: &str,
+    def: &MultiSelectDef,
+    params: &impl ParamReader,
+    show_hidden: bool,
+    issues: &mut Vec<LayoutIssue>,
+) -> Option<MultiSelectView> {
+    // The levels of the program are one for each parameter of the layout: with
+    // one left out they would go to the wrong buttons.
+    let mut complete = true;
+    let mut buttons = Vec::new();
+    for (i, key) in def.params.iter().enumerate() {
+        let (slot, param) = (slot.to_string(), key.clone());
+        match params.find(key) {
+            None => issues.push(LayoutIssue::UnknownParam { slot, param }),
+            Some(p) if params.kind(p) != ParamKind::Bool => {
+                issues.push(LayoutIssue::SelectNotBool { slot, param });
+            }
+            Some(p) if params.is_hidden(p) && !show_hidden => {}
+            Some(p) => {
+                let own = || params.name(p).to_string();
+                buttons.push((p, def.labels.get(i).cloned().unwrap_or_else(own)));
+                continue;
+            }
+        }
+        complete = false;
+    }
+    let value = def.value.clone().filter(|_| complete);
+    (!buttons.is_empty()).then(|| MultiSelectView {
+        buttons,
+        label: def.label.clone(),
+        label_mode: def.label_mode,
+        value: value.map(|name| NamedValue {
+            name,
+            reading: None,
+        }),
+    })
 }
 
 fn resolve_param(

@@ -25,9 +25,10 @@ use egui::{
     ScrollArea, Sense, Shape, Stroke, StrokeKind, Ui, UiBuilder, Vec2,
 };
 use nice_plug::prelude::ParamSetter;
-use srparams::nice::NiceParamTable;
+use srparams::nice::{NiceParam, NiceParamTable};
 
 use super::grid::slot_rects;
+use super::multi_select::render_multi_select;
 use super::param::render_param_view;
 use super::slot_colors::SlotColors;
 use super::slot_layout::SlotLayout;
@@ -38,7 +39,7 @@ use super::value::{draw_status_led, render_value};
 use crate::ui::WidgetDimension;
 use crate::ui::flow::{Cluster, Section, pack, sections};
 use crate::ui::value::Reading;
-use crate::ui::view::{Item, ParamView, Slot, SlotContent, ValueView, View};
+use crate::ui::view::{Item, MultiSelectView, ParamView, Slot, SlotContent, ValueView, View};
 
 /// Draws `view` in the room left in `ui`.
 ///
@@ -351,6 +352,7 @@ impl<C: FnMut(&mut Ui, &str, &SlotStyle)> Pen<'_, C> {
         match item {
             Item::Param(p) => self.param(ui, p, m.widget_width, WidgetDimension::Regular),
             Item::Value(v) => self.value(ui, v, m.widget_width, WidgetDimension::Regular),
+            Item::MultiSelect(m) => self.multi_select(ui, m),
             Item::Header(text) => {
                 ui.vertical_centered(|ui| {
                     let text = RichText::new(text).strong().size(m.header_font_size);
@@ -467,6 +469,30 @@ impl<C> Pen<'_, C> {
     fn param(&self, ui: &mut Ui, p: &ParamView, width: f32, dimension: WidgetDimension) {
         let widgets = self.style.widgets(p.role);
         render_param_view(ui, self.table, p, self.setter, widgets, width, dimension);
+    }
+
+    fn multi_select(&self, ui: &mut Ui, v: &MultiSelectView) {
+        // `Layout::resolve` gives only bools.
+        let buttons = v
+            .buttons
+            .iter()
+            .filter_map(|(p, text)| match self.table.param(*p) {
+                NiceParam::Bool(b) => Some((b, text.as_str())),
+                _ => None,
+            });
+        let buttons: Vec<_> = buttons.collect();
+        let reading = v.value.as_ref().and_then(|v| v.reading.as_ref());
+        render_multi_select(
+            ui,
+            &v.label,
+            &buttons,
+            reading.map(|r| r.levels.as_slice()),
+            self.setter,
+            v.label_mode,
+            self.style.metrics.widget_width,
+            &self.style.widgets(ThemeRole::Main).switch,
+            WidgetDimension::Regular,
+        );
     }
 
     fn value(&self, ui: &mut Ui, v: &ValueView, width: f32, dimension: WidgetDimension) {

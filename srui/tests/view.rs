@@ -232,3 +232,63 @@ fn sections_stand_side_by_side() {
     d.scroll(c.0, -200.0, &mut ui_fn);
     assert_eq!(at("c"), c);
 }
+
+/// Each button of a list turns its own parameter on and off.
+#[test]
+fn a_click_turns_only_its_button() {
+    let voice = |v| Voice {
+        level: FloatParam::new(
+            format!("{v} level"),
+            0.25,
+            FloatRange::Linear { min: 0.0, max: 1.0 },
+        ),
+        on: BoolParam::new(format!("{v} on"), false),
+    };
+    let params = Arc::new(Root {
+        voice: ["BD", "CL"].map(voice),
+    });
+    let table = NiceParamTable::new(params.clone()).unwrap();
+    let layout = Layout::from_toml(
+        r#"
+        [[slots]]
+        name = "a"
+        title = "A"
+        items = [
+            { type = "Custom", name = "top" },
+            { type = "MultiSelect", label_mode = "Hidden", params = ["voice[1].on", "voice[2].on"] },
+        ]
+        [[views]]
+        name = "Main"
+        slots = ["a"]
+        "#,
+    )
+    .unwrap();
+    let (view, issues) = layout.resolve("Main", &table, false);
+    assert_eq!(issues, []);
+    let recorder = Arc::new(Recorder::default());
+    let gui = GuiContext::new(recorder.clone());
+    let setter = gui.param_setter();
+    let theme = Theme::dark();
+    let top = RefCell::new(egui::Rect::NOTHING);
+    let mut draw = |ui: &mut Ui| {
+        render_view(ui, &view, &table, &setter, &theme, |ui, _, _| {
+            *top.borrow_mut() = ui.max_rect();
+        });
+    };
+    let mut d = Driver::new();
+    d.frame(Vec::new(), &mut draw);
+    let row = *top.borrow();
+    let y = row.top() + 14.0;
+    let on = || [0, 1].map(|i| params.voice[i].on.value());
+    d.click(Pos2::new(row.left() + 20.0, y), &mut draw);
+    assert_eq!(on(), [true, false]);
+    d.wait(1.0, &mut draw);
+    let second = row.left() + 0.5 * row.width() + 10.0;
+    d.click(Pos2::new(second, y), &mut draw);
+    assert_eq!(on(), [true, true]);
+    d.wait(1.0, &mut draw);
+    // Two quick clicks: on and off again, never the default.
+    d.double_click(Pos2::new(row.left() + 20.0, y), &mut draw);
+    assert_eq!(on(), [true, true]);
+    assert_eq!(recorder.violations(), Vec::<String>::new());
+}

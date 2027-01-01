@@ -15,7 +15,7 @@ use srui::ui::flow::{Cluster, FlowMetrics, pack, sections};
 use srui::ui::focus::Focus;
 use srui::ui::layout::Layout;
 use srui::ui::value::{Reading, ValueRenderType};
-use srui::ui::view::{Item, LayoutIssue, SlotContent, SubSection};
+use srui::ui::view::{Item, LayoutIssue, MultiSelectView, SlotContent, SubSection};
 use srui::ui::{ParamRenderType, ThemeRole};
 
 #[derive(SrParams)]
@@ -656,5 +656,65 @@ fn a_view_shows_the_values_of_the_program() {
     ] {
         let error = slot(item).unwrap_err().to_string();
         assert!(error.contains(expected), "{item}: {error}");
+    }
+}
+
+/// Bools with the texts of the layout or their names; levels only if every button
+/// is there.
+#[test]
+fn a_list_of_switches_has_its_buttons() {
+    let list = |fields: &str| {
+        let item = format!("{{ type = \"MultiSelect\", {fields} }}");
+        Layout::from_toml(&format!(
+            "[[slots]]\nname = \"s\"\ntitle = \"S\"\nitems = [{item}]\n\
+             [[views]]\nname = \"Main\"\nslots = [\"s\"]"
+        ))
+    };
+    let table = table();
+    let resolved = |fields: &str| {
+        let (view, issues) = list(fields).unwrap().resolve("Main", &table, false);
+        let item = view.slots().next().unwrap().items().first().cloned();
+        let list = match item {
+            Some(Item::MultiSelect(m)) => Some(m),
+            None => None,
+            item => panic!("{item:?}"),
+        };
+        (list, issues)
+    };
+    let texts = |m: &MultiSelectView| m.buttons.iter().map(|b| b.1.clone()).collect::<Vec<_>>();
+    let on = table.name(table.find(&ParamKey::parse("seq.on").unwrap()).unwrap());
+
+    let (m, issues) = resolved(r#"params = ["seq.on", "seq.on"], value = "mix""#);
+    let m = m.unwrap();
+    assert_eq!((texts(&m), issues), (vec![on.to_string(); 2], vec![]));
+    assert_eq!(m.value.unwrap().name, "mix");
+
+    let fields = r#"params = ["seq.none", "seq.on"], labels = ["A", "B"], value = "mix""#;
+    let (m, issues) = resolved(fields);
+    let m = m.unwrap();
+    assert_eq!((texts(&m), m.value), (vec!["B".to_string()], None));
+    assert!(matches!(issues[..], [LayoutIssue::UnknownParam { .. }]));
+
+    let (m, issues) = resolved(r#"params = ["seq.tempo"]"#);
+    assert_eq!(m, None);
+    assert!(matches!(issues[..], [LayoutIssue::SelectNotBool { .. }]));
+
+    let unknown = list(r#"params = ["seq.on"], value = "mix""#).unwrap();
+    assert_eq!(unknown.check(&table, &["mix"]), []);
+    assert_eq!(unknown.check(&table, &[]).len(), 1);
+    for (fields, expected) in [
+        (r#"label = "A""#, "needs the field `params`"),
+        (
+            r#"params = ["seq.on"], labels = ["A", "B"]"#,
+            "2 `labels` for 1 `params`",
+        ),
+        (
+            r#"params = ["seq.on"], render = "Text""#,
+            "has no field `render`",
+        ),
+        (r#"params = ["seq on"]"#, "seq on"),
+    ] {
+        let error = list(fields).unwrap_err().to_string();
+        assert!(error.contains(expected), "{fields}: {error}");
     }
 }

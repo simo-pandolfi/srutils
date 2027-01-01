@@ -15,6 +15,7 @@
 
 use ::egui::Color32;
 
+use super::color::{oklch_components, oklch_mix};
 use super::theme::{CategoryTheme, LedTheme, StatusTheme, Theme, ThemeRole};
 
 /// Role-independent text colors.
@@ -109,6 +110,31 @@ pub struct SegmentColors {
     pub text_selected: Color32,
     pub text_normal: Color32,
     pub border: Color32,
+    /// On, but not heard.
+    pub level_min: Color32,
+    /// On, and the only one heard.
+    pub level_max: Color32,
+    /// Over a light button with a level.
+    pub text_level_dark: Color32,
+}
+
+/// Lightness (Oklch) of a button with a level from which its text is dark.
+const LEVEL_DARK_TEXT_L: f32 = 0.66;
+
+impl SegmentColors {
+    /// A button that is on and heard as much as `level`, 0 to 1.
+    pub fn level_fill(&self, level: f32) -> Color32 {
+        oklch_mix(self.level_min, self.level_max, level)
+    }
+
+    /// The text over `fill`, a color of [`level_fill`](Self::level_fill).
+    pub fn level_text(&self, fill: Color32) -> Color32 {
+        if oklch_components(fill).0 >= LEVEL_DARK_TEXT_L {
+            self.text_level_dark
+        } else {
+            self.text_selected
+        }
+    }
 }
 
 /// Knob, and the LED of its enable parameter.
@@ -283,6 +309,9 @@ impl SlotColors {
                 text_selected: g.text_selected,
                 text_normal: g.text_normal,
                 border: g.border,
+                level_min: g.level_min,
+                level_max: g.level_max,
+                text_level_dark: g.text_level_dark,
             },
             categories: std::array::from_fn(|i| {
                 CategoryColors::from_category_theme(t.category(ThemeRole::ALL[i]), t.is_dark())

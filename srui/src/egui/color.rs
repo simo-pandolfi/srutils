@@ -72,6 +72,15 @@ pub fn oklch_adjust(color: Color32, delta_l: f32, chroma_k: f32) -> Color32 {
     Color32::from_rgba_unmultiplied(out.r(), out.g(), out.b(), color.a())
 }
 
+/// The color at `t`, 0 to 1, between two: lightness and chroma change evenly to
+/// the eye. The hue is that of `to`, they are meant to have the same.
+pub fn oklch_mix(from: Color32, to: Color32, t: f32) -> Color32 {
+    let (a, b) = (color32_to_oklch(from), color32_to_oklch(to));
+    let t = t.clamp(0.0, 1.0);
+    let mix = |a: f32, b: f32| a + (b - a) * t;
+    oklch_to_color32(Oklch::new(mix(a.l, b.l), mix(a.chroma, b.chroma), b.hue))
+}
+
 /// The Oklch components of `color` as `(lightness, chroma, hue_degrees)`,
 /// with the hue in 0.0..360.0. For diagnostics and tests.
 pub fn oklch_components(color: Color32) -> (f32, f32, f32) {

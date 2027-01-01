@@ -16,7 +16,7 @@ use srparams::{ParamReader, ParamRef};
 
 use super::style::TuiStyle;
 use crate::ui::value::{Reading, ValueRenderType, ValueStatus};
-use crate::ui::view::{ParamView, ValueView};
+use crate::ui::view::{MultiSelectView, ParamView, ValueView};
 use crate::ui::{ParamRenderType, RenderableLabelMode, short_value};
 
 /// Columns of a label on a row, without the colon.
@@ -418,6 +418,36 @@ fn segments(
             style.inactive
         };
         let n = text(buf, rest, s, style, false);
+        rest = after(rest, n + 1);
+    }
+}
+
+/// Several bools on the first row of `area`: those that are on are highlighted,
+/// and the ones heard for a half or more have the color of an indicator. Only
+/// shown: a list has no keys yet, [`Focus`](crate::ui::focus::Focus) skips it.
+pub fn render_multi_select(
+    buf: &mut Buffer,
+    area: Rect,
+    m: &MultiSelectView,
+    params: &impl ParamReader,
+    style: &TuiStyle,
+) {
+    let area = row(area, 0);
+    let mut rest = area;
+    if m.label_mode == RenderableLabelMode::Left {
+        rest = label(buf, area, &m.label, false, style.label, style);
+    }
+    let reading = m.value.as_ref().and_then(|v| v.reading.as_ref());
+    for (i, (p, s)) in m.buttons.iter().enumerate() {
+        let level = reading
+            .and_then(|r| r.levels.get(i))
+            .map_or(0.0, |l| l.level);
+        let color = match params.normalized(*p) >= 0.5 {
+            false => style.inactive,
+            true if level >= 0.5 => style.indicator,
+            true => style.value,
+        };
+        let n = text(buf, rest, s, color, false);
         rest = after(rest, n + 1);
     }
 }

@@ -14,7 +14,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::Color;
 use srparams::SrParams;
-use srparams::nice::NiceParamTable;
+use srparams::nice::{NiceParam, NiceParamTable};
 use srui::tui::style::TuiStyle;
 use srui::tui::view::{CustomItems, render_view, slot_rects};
 use srui::ui::edit::{Edit, edit};
@@ -418,4 +418,51 @@ fn the_values_of_the_program_are_drawn() {
         .unwrap() as u16;
     assert_eq!(led, 29, "{all}");
     assert_eq!(buf[(led, title)].fg, Color::Yellow);
+}
+
+/// On is highlighted, and what is heard for a half or more has its color.
+#[test]
+fn a_list_of_switches_shows_what_is_on() {
+    let table = NiceParamTable::new(root()).unwrap();
+    let on = &table.param(table.get_id("voice.on").unwrap());
+    let gui = GuiContext::new(Arc::new(Recorder::default()));
+    let mut view = view_of(
+        &table,
+        r#"
+        [[slots]]
+        name = "a"
+        title = "A"
+        items = [{ type = "MultiSelect", label = "Mix", value = "mix", params = ["voice.on", "voice.on"], labels = ["LP", "HP"] }]
+        [[views]]
+        name = "Main"
+        slots = ["a"]
+        "#,
+    );
+    view.read(|_| {
+        let level = |level| Level {
+            level,
+            ..Level::default()
+        };
+        Some(Reading {
+            levels: vec![level(0.9), level(0.1)],
+            ..Reading::default()
+        })
+    });
+    let style = TuiStyle::default();
+    let colors = || {
+        let buf = draw(&table, &view, &Focus::new(&view), 40, 4);
+        let line = lines(&buf)[1].clone();
+        let at = |s: &str| line[..line.find(s).unwrap()].chars().count() as u16;
+        assert!(line.contains("Mix     : LP HP"), "{line}");
+        [at("LP"), at("HP")].map(|x| buf[(x, 1)].fg)
+    };
+    let fg = |s: ratatui::style::Style| s.fg.unwrap();
+    assert_eq!(colors(), [fg(style.inactive); 2]);
+    if let NiceParam::Bool(on) = on {
+        let setter = gui.param_setter();
+        setter.begin_set_parameter(*on);
+        setter.set_parameter(*on, true);
+        setter.end_set_parameter(*on);
+    }
+    assert_eq!(colors(), [fg(style.indicator), fg(style.value)]);
 }

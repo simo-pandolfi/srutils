@@ -25,6 +25,7 @@ use ::egui::{
 use nice_plug::params::Param;
 use nice_plug::prelude::ParamSetter;
 
+use super::color::oklch_adjust;
 use super::gesture;
 use super::label::{render_label_margin, render_label_with_margin};
 use super::slot_metrics::SingleSwitchMetrics;
@@ -133,7 +134,7 @@ pub(super) fn switch_segmented<'a, P: Param>(
                     &painter,
                     response.rect,
                     text,
-                    *index == current,
+                    SegmentState::selected(*index == current),
                     response.hovered(),
                     style,
                 );
@@ -206,9 +207,9 @@ pub fn render_segment_grid<P: Param>(
         if response.clicked() {
             gesture::set_once(param, setter, choice_normalized(*index, steps));
         }
-        let selected = *index == current;
+        let state = SegmentState::selected(*index == current);
         let painter = ui.painter_at(rect);
-        let color = draw_button(&painter, rect, selected, response.hovered(), style);
+        let color = draw_button(&painter, rect, state, response.hovered(), style);
         painter.galley(rect.center() - text.size() / 2.0, text, color);
         response.on_hover_text_at_pointer(format!("{}: {full}", param.name()));
     }
@@ -239,7 +240,8 @@ pub fn render_segment_button(
     let text = one_line(ui, text, ui.available_width() - padding, font_size);
     let size = Vec2::new((text.size().x + padding).max(min_size.x), min_size.y);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-    let color = draw_button(ui.painter(), rect, selected, response.hovered(), style);
+    let state = SegmentState::selected(selected);
+    let color = draw_button(ui.painter(), rect, state, response.hovered(), style);
     let place = rect.center() - text.size() / 2.0;
     ui.painter().galley(place, text, color);
     response
@@ -257,15 +259,30 @@ fn one_line(ui: &Ui, text: &str, width: f32, font_size: f32) -> Arc<Galley> {
     ui.painter().layout_job(job)
 }
 
-fn draw_segment(
+/// How a button is drawn.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum SegmentState {
+    Off,
+    On,
+    /// On, and heard this much: 0 to 1.
+    Level(f32),
+}
+
+impl SegmentState {
+    fn selected(selected: bool) -> Self {
+        if selected { Self::On } else { Self::Off }
+    }
+}
+
+pub(super) fn draw_segment(
     painter: &Painter,
     rect: Rect,
     text: &str,
-    selected: bool,
+    state: SegmentState,
     hovered: bool,
     style: &SwitchStyle,
 ) {
-    let color = draw_button(painter, rect, selected, hovered, style);
+    let color = draw_button(painter, rect, state, hovered, style);
     painter.text(
         rect.center(),
         Align2::CENTER_CENTER,
@@ -275,22 +292,34 @@ fn draw_segment(
     );
 }
 
+/// Lightness (Oklch) that the pointer adds to a button with a level.
+const LEVEL_HOVER_DL: f32 = 0.05;
+
 /// A button without its text; returns the color of the text.
 fn draw_button(
     painter: &Painter,
     rect: Rect,
-    selected: bool,
+    state: SegmentState,
     hovered: bool,
     style: &SwitchStyle,
 ) -> Color32 {
     let c = &style.segment_colors;
     let m = &style.single_metrics;
     let rounding = CornerRadius::same(m.corner_radius as u8);
-    let fill = match (selected, hovered) {
-        (true, false) => c.selected_fill,
-        (true, true) => c.selected_hover,
-        (false, false) => c.normal_fill,
-        (false, true) => c.normal_hover,
+    let (fill, text) = match (state, hovered) {
+        (SegmentState::On, false) => (c.selected_fill, c.text_selected),
+        (SegmentState::On, true) => (c.selected_hover, c.text_selected),
+        (SegmentState::Off, false) => (c.normal_fill, c.text_normal),
+        (SegmentState::Off, true) => (c.normal_hover, c.text_normal),
+        (SegmentState::Level(level), _) => {
+            let fill = c.level_fill(level);
+            let fill = if hovered {
+                oklch_adjust(fill, LEVEL_HOVER_DL, 1.0)
+            } else {
+                fill
+            };
+            (fill, c.level_text(fill))
+        }
     };
     painter.rect_filled(rect, rounding, fill);
     painter.rect_stroke(
@@ -299,9 +328,5 @@ fn draw_button(
         Stroke::new(m.border_width, c.border),
         StrokeKind::Inside,
     );
-    if selected {
-        c.text_selected
-    } else {
-        c.text_normal
-    }
+    text
 }

@@ -225,6 +225,12 @@ pub struct SegmentedSwitchTheme {
     pub text_selected: Color32,
     pub text_normal: Color32,
     pub border: Color32,
+    /// A button that is on, but not heard.
+    pub level_min: Color32,
+    /// A button that is on, and the only one heard.
+    pub level_max: Color32,
+    /// Over a light button with a level.
+    pub text_level_dark: Color32,
 }
 
 /// Horizontal and vertical slider (srsynth `SliderTheme`).
@@ -355,6 +361,19 @@ impl SliderTheme {
 /// (srsynth `segment_*` of `DARK_RECIPE`; its light theme has literal colors).
 const SEGMENT_SELECTED_DL: f32 = -0.254;
 const SEGMENT_SELECTED_CK: f32 = 0.741;
+/// Button with a level, from not heard to the only one heard: darker and less
+/// colored than the base, then almost the base.
+const DARK_LEVEL_MIN_DL: f32 = -0.43;
+const DARK_LEVEL_MIN_CK: f32 = 0.36;
+const DARK_LEVEL_MAX_DL: f32 = -0.01;
+const DARK_LEVEL_MAX_CK: f32 = 1.04;
+/// The same in the light theme, where what stands out is darker, not lighter.
+const LIGHT_LEVEL_MIN_DL: f32 = 0.18;
+const LIGHT_LEVEL_MIN_CK: f32 = 0.42;
+const LIGHT_LEVEL_MAX_DL: f32 = -0.12;
+const LIGHT_LEVEL_MAX_CK: f32 = 1.10;
+/// Dark text over a light button.
+const LEVEL_TEXT_DARK: Color32 = Color32::from_rgb(16, 32, 42);
 /// Selected segment under the mouse, dark theme.
 const SEGMENT_HOVER_DL: f32 = -0.075;
 const SEGMENT_HOVER_CK: f32 = 1.011;
@@ -594,6 +613,9 @@ impl Theme {
                 text_selected: Color32::WHITE,
                 text_normal: Color32::from_gray(180),
                 border: Color32::from_gray(100),
+                level_min: oklch_adjust(base, DARK_LEVEL_MIN_DL, DARK_LEVEL_MIN_CK),
+                level_max: oklch_adjust(base, DARK_LEVEL_MAX_DL, DARK_LEVEL_MAX_CK),
+                text_level_dark: LEVEL_TEXT_DARK,
             },
             categories: categories_from(main, modulation),
             slot: SlotTheme {
@@ -706,6 +728,9 @@ impl Theme {
                 text_selected: Color32::WHITE,
                 text_normal: Color32::from_rgb(80, 80, 100),
                 border: Color32::from_rgb(170, 175, 190),
+                level_min: oklch_adjust(base, LIGHT_LEVEL_MIN_DL, LIGHT_LEVEL_MIN_CK),
+                level_max: oklch_adjust(base, LIGHT_LEVEL_MAX_DL, LIGHT_LEVEL_MAX_CK),
+                text_level_dark: LEVEL_TEXT_DARK,
             },
             categories: categories_from(main, modulation),
             slot: SlotTheme {

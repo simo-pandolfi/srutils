@@ -37,6 +37,7 @@ pub enum Shape {
 pub struct Voice {
     pub level: FloatParam,
     pub on: BoolParam,
+    pub lit: BoolParam,
     pub shape: EnumParam<Shape>,
 }
 
@@ -111,6 +112,8 @@ const VALUES: &str = r#"
         { type = "Value", name = "plain", label = "Off", render = "Led" },
         { type = "Value", name = "normal", label = "Meter", render = "Meter" },
         { type = "Value", name = "none", label = "None", render = "Meter" },
+        { type = "MultiSelect", label = "Select", params = ["voice.lit", "voice.on", "voice.lit"], labels = ["A", "Off", "B"] },
+        { type = "MultiSelect", label_mode = "Nospace", value = "mix", params = ["voice.lit", "voice.lit", "voice.lit", "voice.lit", "voice.lit", "voice.lit", "voice.on"], labels = ["0", "20", "40", "60", "80", "100", "Off"] },
     ]
     [[slots]]
     name = "beside"
@@ -131,6 +134,16 @@ const VALUES: &str = r#"
 "#;
 
 fn reading(name: &str) -> Option<Reading> {
+    if name == "mix" {
+        let level = |i| Level {
+            level: i as f32 / 5.0,
+            ..Level::default()
+        };
+        return Some(Reading {
+            levels: (0..=5).map(level).collect(),
+            ..Reading::default()
+        });
+    }
     let status = match name {
         "plain" => None,
         "normal" => Some(ValueStatus::Normal),
@@ -165,6 +178,7 @@ fn window(toml: &str, kind: ThemeKind, size: Vec2, scale: f32) -> Harness<'stati
     let voice = Voice {
         level: FloatParam::new("Level", 0.5, range),
         on: BoolParam::new("On", false),
+        lit: BoolParam::new("Lit", true),
         shape: EnumParam::new("Shape", Shape::Saw),
     };
     let table = NiceParamTable::new(Arc::new(Root { voice })).unwrap();
