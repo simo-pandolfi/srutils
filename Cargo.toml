@@ -32,8 +32,8 @@ serde = { version = "1", features = ["derive"] }
 toml = "1"
 # The MIDI ports of srmidi: the version of nice-plug's standalone wrapper.
 midir = "0.11"
-# The terminal views of srui; the project chooses the backend.
-ratatui = { version = "0.30", default-features = false }
+# The terminal views of srui; crossterm for the keys of `srui::tui::keys`.
+ratatui = { version = "0.30", default-features = false, features = ["crossterm"] }
 # The screenshots of the tests (03/D43-B); it goes with the version of egui.
 egui_kittest = { version = "0.37", features = ["snapshot", "wgpu"] }
 # The derive of srparams.

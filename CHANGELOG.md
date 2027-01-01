@@ -33,6 +33,9 @@ Development tags are pre-release tags `v0.1.0-dev.N`.
 
 ### Added
 
+- `srui::tui::keys`: the keys of the commands from a TOML file, with one or more keys for each command. `KeyMap` has those
+  that every project has (`Command`), a project adds its own, and the user's file changes them; what is wrong there is
+  reported and the rest is used.
 - Lists and frequencies from the keyboard: `MultiSelect`, `OrderedSelect` and `Pitch` are stops of the `Focus`. It goes
   inside with `Edit::Toggle`, moves among their buttons or fields, and comes back with `Focus::leave`. In an ordered list
   the cursor follows the choice; what was just written is shown before the host gives it back.

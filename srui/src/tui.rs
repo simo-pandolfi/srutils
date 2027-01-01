@@ -10,9 +10,10 @@
 //! - [`widget`]: a parameter, with the widget of its
 //!   [`ParamRenderType`](crate::ui::ParamRenderType).
 //! - [`style`]: the colors.
+//! - [`keys`]: the keys of the commands, from a TOML file.
 //!
-//! It only draws: reading the keys, the loop of the program and the parameters
-//! belong to the project. [`ui::focus`](crate::ui::focus) and
+//! It only draws: the loop of the program and the parameters belong to the
+//! project. [`ui::focus`](crate::ui::focus) and
 //! [`ui::edit`](crate::ui::edit) turn keys into moves and values.
 //!
 //! Differences from srsynth:
@@ -23,6 +24,7 @@
 //!   "+++" in the title);
 //! - the color of a value does not depend on the value.
 
+pub mod keys;
 pub mod style;
 pub mod view;
 pub mod widget;

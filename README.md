@@ -18,7 +18,7 @@ are part of the API, so a project that imports srutils must use the same version
 
 ```toml
 [workspace.dependencies]
-srui = { git = "https://github.com/simo-pandolfi/srutils.git", tag = "v0.1.0-dev.14" }
+srui = { git = "https://github.com/simo-pandolfi/srutils.git", tag = "v0.1.0-dev.15" }
 srparams = { git = "https://github.com/simo-pandolfi/srutils.git", tag = "v0.1.0-dev.14" }
 ```
 
