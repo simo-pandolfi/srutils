@@ -703,6 +703,42 @@ fn a_list_is_entered_and_left() {
     assert_eq!(focus.current().unwrap().item, 2);
 }
 
+/// A choice that is not shown is never the next one, in any direction.
+#[test]
+fn the_keys_skip_the_hidden_choices() {
+    let params = mix_root();
+    let table = NiceParamTable::new(params.clone()).unwrap();
+    let mut view = view_of(
+        &table,
+        r#"
+        [[slots]]
+        name = "s"
+        title = "S"
+        items = [{ type = "Param", param = "mix.first" }]
+        [[views]]
+        name = "Main"
+        slots = ["s"]
+        "#,
+    );
+    let gui = GuiContext::new(Arc::new(Recorder::default()));
+    let setter = gui.param_setter();
+    let access = table.access(&setter);
+    let mut press = |hidden: &[usize], e| {
+        view.params_mut().next().unwrap().hidden_choices = hidden.to_vec();
+        edit(&access, &view, &mut Focus::new(&view), e);
+        params.mix.first.value()
+    };
+    // From Low, among Empty, Low, Band and High.
+    assert_eq!(press(&[2], UP), Place::High);
+    assert_eq!(press(&[2], UP), Place::High);
+    assert_eq!(press(&[2], DOWN), Place::Low);
+    assert_eq!(press(&[0], DOWN), Place::Low);
+    assert_eq!(press(&[2, 3], UP), Place::Low);
+    assert_eq!(press(&[0, 2], Edit::Toggle), Place::High);
+    assert_eq!(press(&[0, 2], Edit::Toggle), Place::Low);
+    assert_eq!(press(&[0, 2, 3], Edit::Toggle), Place::Low);
+}
+
 /// The cursor follows the choice, also when the host has not given back yet what
 /// the key before wrote.
 #[test]

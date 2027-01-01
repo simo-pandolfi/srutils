@@ -33,6 +33,7 @@ Development tags are pre-release tags `v0.1.0-dev.N`.
 
 ### Added
 
+- The keys (`srui::ui::edit`) skip the choices that are not shown (`ParamView::hidden_choices`), as the pointer does.
 - `srui::tui::keys`: the keys of the commands from a TOML file, with one or more keys for each command. `KeyMap` has those
   that every project has (`Command`), a project adds its own, and the user's file changes them; what is wrong there is
   reported and the rest is used.

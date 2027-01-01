@@ -18,7 +18,8 @@ use super::view::{Item, OrderedSelectView, PitchPart, PitchPartKind, View};
 /// What a key does to the parameter in focus.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Edit {
-    /// One step up, or the next choice; `fine` for a smaller step.
+    /// One step up, or the next choice among those shown; `fine` for a smaller
+    /// step.
     Up { fine: bool },
     /// One step down, or the choice before.
     Down { fine: bool },
@@ -49,7 +50,7 @@ pub fn edit<P: ParamReader + ParamWriter>(params: &P, view: &View, focus: &mut F
         return;
     };
     if let Item::Param(p) = item {
-        return edit_param(params, p.param, p.enable, edit);
+        return edit_param(params, p.param, p.enable, &p.hidden_choices, edit);
     }
     if focus.part().is_none() && edit == Edit::Toggle {
         focus.enter();
@@ -58,7 +59,7 @@ pub fn edit<P: ParamReader + ParamWriter>(params: &P, view: &View, focus: &mut F
     let part = focus.part();
     match item {
         Item::MultiSelect(m) => match part.map(|i| m.buttons.get(i)) {
-            Some(Some((p, _))) => edit_param(params, *p, None, edit),
+            Some(Some((p, _))) => edit_param(params, *p, None, &[], edit),
             None if edit == Edit::Reset => {
                 for (p, _) in &m.buttons {
                     reset(params, *p);
@@ -84,17 +85,18 @@ fn edit_param<P: ParamReader + ParamWriter>(
     params: &P,
     p: ParamRef,
     enable: Option<ParamRef>,
+    hidden: &[usize],
     edit: Edit,
 ) {
     let value = params.normalized(p);
     match edit {
-        Edit::Up { fine } => write(params, p, params.step_from(p, value, true, fine)),
-        Edit::Down { fine } => write(params, p, params.step_from(p, value, false, fine)),
+        Edit::Up { fine } => write(params, p, step(params, p, hidden, value, true, fine)),
+        Edit::Down { fine } => write(params, p, step(params, p, hidden, value, false, fine)),
         Edit::Toggle => match params.kind(p) {
-            ParamKind::Bool | ParamKind::Enum => next_choice(params, p),
+            ParamKind::Bool | ParamKind::Enum => next_choice(params, p, hidden),
             ParamKind::Float | ParamKind::Int => {
                 if let Some(enable) = enable {
-                    next_choice(params, enable);
+                    next_choice(params, enable, &[]);
                 }
             }
         },
@@ -151,7 +153,7 @@ fn edit_pitch<P: ParamReader + ParamWriter>(
     let Some(scale) = part.scale else {
         // A parameter of its own; nothing to choose inside a note.
         if edit != Edit::Toggle && is_own(params, kind, p) {
-            edit_param(params, p, None, edit);
+            edit_param(params, p, None, &[], edit);
         }
         return;
     };
@@ -179,10 +181,48 @@ fn reset<P: ParamReader + ParamWriter>(params: &P, p: ParamRef) {
     write(params, p, params.default_normalized(p));
 }
 
-fn next_choice<P: ParamReader + ParamWriter>(params: &P, p: ParamRef) {
+/// One step from `value`, over the choices that are not shown; `value` itself if
+/// there is none that way.
+fn step(
+    params: &impl ParamReader,
+    p: ParamRef,
+    hidden: &[usize],
+    value: f32,
+    up: bool,
+    fine: bool,
+) -> f32 {
+    let mut from = value;
+    loop {
+        let next = params.step_from(p, from, up, fine);
+        if next == from {
+            return value;
+        }
+        if !is_hidden(params, p, hidden, next) {
+            return next;
+        }
+        from = next;
+    }
+}
+
+/// Whether `value` is one of the choices `hidden`.
+fn is_hidden(params: &impl ParamReader, p: ParamRef, hidden: &[usize], value: f32) -> bool {
+    let index = |steps| (value * steps as f32).round() as usize;
+    params
+        .step_count(p)
+        .is_some_and(|steps| hidden.contains(&index(steps)))
+}
+
+fn next_choice<P: ParamReader + ParamWriter>(params: &P, p: ParamRef, hidden: &[usize]) {
     let value = params.normalized(p);
-    let next = params.step_from(p, value, true, false);
-    write(params, p, if next == value { 0.0 } else { next });
+    let mut next = step(params, p, hidden, value, true, false);
+    if next == value {
+        // The first one that is shown.
+        next = 0.0;
+        if is_hidden(params, p, hidden, next) {
+            next = step(params, p, hidden, next, true, false);
+        }
+    }
+    write(params, p, next);
 }
 
 fn write<P: ParamReader + ParamWriter>(params: &P, p: ParamRef, value: f32) {
