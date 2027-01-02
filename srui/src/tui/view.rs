@@ -18,18 +18,19 @@ use srparams::ParamReader;
 
 use super::style::TuiStyle;
 use super::widget::{
-    RowFocus, pitch_texts, primary_size, render_led, render_multi_select, render_ordered_select,
-    render_pitch, render_primary, render_row, render_value, value_text,
+    LABEL_WIDTH, LABEL_WIDTH_COMPACT, RowFocus, pitch_texts, primary_size, render_led,
+    render_multi_select, render_ordered_select, render_pitch, render_primary, render_row,
+    render_value, row_label, row_need, value_text,
 };
-use crate::ui::ParamRenderType;
 use crate::ui::flow::{Cluster, FlowMetrics, Section, pack, sections};
 use crate::ui::focus::Focus;
 use crate::ui::order::Order;
-use crate::ui::value::Reading;
+use crate::ui::value::{Reading, ValueRenderType};
 use crate::ui::view::{
     Item, MultiSelectView, OrderedSelectView, ParamView, PitchView, Slot, SlotContent, ValueView,
     View,
 };
+use crate::ui::{ParamRenderType, RenderableLabelMode};
 
 /// Between two knobs, and between the knobs and what stands beside them.
 const SPACING: u16 = 1;
@@ -219,8 +220,10 @@ fn render_slot(
 
     let page = Rect::new(0, 0, width, plan.height);
     let mut content = Buffer::empty(page);
-    for (rect, piece) in &plan.pieces {
-        piece.draw(&mut content, *rect, params, focused, style, custom);
+    let label_widths = label_widths(&plan.pieces, params, style);
+    for ((rect, piece), label_width) in plan.pieces.iter().zip(label_widths) {
+        let place = (*rect, label_width);
+        piece.draw(&mut content, place, params, focused, style, custom);
     }
 
     // The rows shown have the parameter in focus at their middle, if they do not
@@ -438,11 +441,103 @@ fn params(items: &[Item]) -> Vec<&ParamView> {
     params.collect()
 }
 
+/// Columns of the label of each of `pieces`; 0 for what has none. Rows one below
+/// the other have the same, as many as the longest label wants if what follows
+/// has still its room; a label that is still cut takes those free on its own row.
+fn label_widths(pieces: &[(Rect, Piece)], params: &impl ParamReader, style: &TuiStyle) -> Vec<u16> {
+    let mut widths = Vec::with_capacity(pieces.len());
+    let follows = |(a, p): &(Rect, Piece), (b, q): &(Rect, Piece)| {
+        p.is_row() && q.is_row() && (a.x, a.width, a.y + 1) == (b.x, b.width, b.y)
+    };
+    for group in pieces.chunk_by(follows) {
+        let labels: Vec<(u16, u16, u16)> = group
+            .iter()
+            .map(|(rect, piece)| {
+                let least = piece.least_label();
+                let (wanted, need) = piece.label_and_need(params, rect.width, style);
+                (least, wanted, rect.width.saturating_sub(need + 2))
+            })
+            .collect();
+        let wanted = labels.iter().map(|l| l.1).max().unwrap_or(0);
+        let free = labels.iter().map(|l| l.2).min().unwrap_or(0);
+        for (least, own, own_free) in labels {
+            let common = wanted.min(free).max(least);
+            widths.push(own.min(own_free).max(common));
+        }
+    }
+    widths
+}
+
 impl Piece<'_> {
+    /// On one row, with a label.
+    fn is_row(&self) -> bool {
+        self.least_label() > 0
+    }
+
+    fn least_label(&self) -> u16 {
+        match self {
+            Piece::Row(_, Side::Beside) | Piece::Value(_, Side::Beside) => LABEL_WIDTH_COMPACT,
+            Piece::Row(..)
+            | Piece::Value(..)
+            | Piece::MultiSelect(_)
+            | Piece::OrderedSelect(_)
+            | Piece::Pitch(_) => LABEL_WIDTH,
+            _ => 0,
+        }
+    }
+
+    /// Columns of the whole label, and of what follows it on a row of `width`.
+    /// Nothing for a label that is not shown.
+    fn label_and_need(
+        &self,
+        params: &impl ParamReader,
+        width: u16,
+        style: &TuiStyle,
+    ) -> (u16, u16) {
+        let columns = |s: &str| s.chars().count() as u16;
+        let least = self.least_label();
+        // All the buttons, if there is room for them.
+        let buttons = |texts: Vec<u16>| {
+            let all = texts.iter().sum::<u16>() + texts.len().saturating_sub(1) as u16;
+            all.min(width.saturating_sub(least + 2))
+        };
+        let (mode, label, need) = match self {
+            Piece::Row(p, _) => (
+                p.label_mode,
+                columns(&row_label(params, p, style)),
+                row_need(params, p, width, least),
+            ),
+            Piece::Value(v, _) => {
+                let need = match v.render {
+                    ValueRenderType::Text => 6,
+                    ValueRenderType::Led => 1,
+                    ValueRenderType::Meter => 13,
+                };
+                (v.label_mode, columns(&v.label), need)
+            }
+            Piece::MultiSelect(m) => {
+                let texts = m.buttons.iter().map(|(_, text)| columns(text));
+                (m.label_mode, columns(&m.label), buttons(texts.collect()))
+            }
+            Piece::OrderedSelect(o) => {
+                let texts = o.choices.iter().skip(1).map(|c| columns(&c.text));
+                (o.label_mode, columns(&o.label), buttons(texts.collect()))
+            }
+            // "A# -1 -50 c"
+            Piece::Pitch(p) => (p.label_mode, columns(&p.label), 11),
+            _ => return (0, 0),
+        };
+        if mode == RenderableLabelMode::Left {
+            (label, need)
+        } else {
+            (0, 0)
+        }
+    }
+
     fn draw(
         &self,
         buf: &mut Buffer,
-        area: Rect,
+        (area, label_width): (Rect, u16),
         params: &impl ParamReader,
         focused: Option<Focused>,
         style: &TuiStyle,
@@ -478,14 +573,13 @@ impl Piece<'_> {
             }
             Piece::Separator => line("─".repeat(width), buf, style.separator),
             Piece::Primary(p) => render_primary(buf, area, p, params, is_focused(p), style),
-            Piece::Row(p, side) => {
-                let compact = *side == Side::Beside;
-                render_row(buf, area, p, params, is_focused(p), compact, style);
+            Piece::Row(p, _) => {
+                render_row(buf, area, p, params, is_focused(p), label_width, style);
             }
-            Piece::Value(v, side) => render_value(buf, area, v, *side == Side::Beside, style),
+            Piece::Value(v, _) => render_value(buf, area, v, label_width, style),
             Piece::MultiSelect(m) => {
                 let focus = focused.map_or(RowFocus::Elsewhere, |f| f.row(*m));
-                render_multi_select(buf, area, m, params, focus, style);
+                render_multi_select(buf, area, m, params, label_width, focus, style);
             }
             Piece::OrderedSelect(o) => {
                 let focus = focused.map_or(RowFocus::Elsewhere, |f| f.row(*o));
@@ -493,11 +587,11 @@ impl Piece<'_> {
                     Some(f) => f.focus.order(o, params),
                     None => Order::new(&o.places(params), o.choices.len()),
                 };
-                render_ordered_select(buf, area, o, &order, focus, style);
+                render_ordered_select(buf, area, o, &order, label_width, focus, style);
             }
             Piece::Pitch(p) => {
                 let focus = focused.map_or(RowFocus::Elsewhere, |f| f.row(*p));
-                render_pitch(buf, area, p, params, focus, style);
+                render_pitch(buf, area, p, params, label_width, focus, style);
             }
             Piece::Custom(name) => custom.draw(name, area, buf),
         }

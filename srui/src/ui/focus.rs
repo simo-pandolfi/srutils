@@ -139,6 +139,22 @@ impl Focus {
         self.step(|i, n| (i + n - 1) % n);
     }
 
+    /// Inside a list or a frequency, to its next part, as
+    /// [`next_item`](Self::next_item); elsewhere stays. For the horizontal arrows:
+    /// the parts are side by side.
+    pub fn next_part(&mut self) {
+        if self.part.is_some() {
+            self.next_item();
+        }
+    }
+
+    /// To the previous part.
+    pub fn prev_part(&mut self) {
+        if self.part.is_some() {
+            self.prev_item();
+        }
+    }
+
     fn step(&mut self, to: impl Fn(usize, usize) -> usize) {
         let Some(item) = self.current() else {
             return;

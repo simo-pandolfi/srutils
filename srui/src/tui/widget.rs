@@ -12,7 +12,7 @@
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
-use srparams::{ParamReader, ParamRef};
+use srparams::{ParamKind, ParamReader, ParamRef};
 
 use super::style::TuiStyle;
 use crate::ui::order::Order;
@@ -23,7 +23,7 @@ use crate::ui::view::{
 };
 use crate::ui::{ParamRenderType, RenderableLabelMode, ThemeRole, short_value};
 
-/// Columns of a label on a row, without the colon.
+/// Least columns of a label on a row, without the colon.
 pub const LABEL_WIDTH: u16 = 8;
 /// The same beside a knob.
 pub const LABEL_WIDTH_COMPACT: u16 = 5;
@@ -33,6 +33,13 @@ const BAR_HEIGHT: u16 = 4;
 const BAR_WIDTH: u16 = 13;
 /// Room for the value after the bar, "-0.315"; more for a longer one.
 const VALUE_WIDTH: u16 = 6;
+/// Shortest bar with its value after it.
+const BAR_WITH_VALUE: u16 = 10;
+/// Shortest bar alone; with less room there is only the value.
+const BAR_MIN_WIDTH: u16 = 6;
+/// A row narrower than this has no room for label, bar and value: no slider of it
+/// has its value, which is in the title of the slot when it is in focus.
+const ROW_WITH_VALUE: u16 = LABEL_WIDTH + 2 + BAR_WITH_VALUE + 2 + 1 + VALUE_WIDTH;
 
 /// Columns and rows of the cell of a knob or of a vertical slider, with label
 /// and value; the cell may be wider. No size for the other ways to draw.
@@ -257,20 +264,68 @@ fn knob<const N: usize>(
     }
 }
 
-/// `name` in its column and the colon. Returns what is left of `area`.
+/// The label of `p` on a row, with the mark of its enable parameter.
+pub(super) fn row_label(params: &impl ParamReader, p: &ParamView, style: &TuiStyle) -> String {
+    match look(params, p, style).1 {
+        Some(mark) => format!("{mark} {}", p.label),
+        None => p.label.clone(),
+    }
+}
+
+/// Columns that `p` needs after its label on a row of `width` columns, whatever
+/// its value: a label may take the others. `least`: of the label.
+pub(super) fn row_need(params: &impl ParamReader, p: &ParamView, width: u16, least: u16) -> u16 {
+    let texts = || {
+        let steps = params.step_count(p.param).unwrap_or(0).max(1);
+        let shown = (0..=steps).filter(|i| !p.hidden_choices.contains(i));
+        let texts = shown.map(|i| choice_text(params, p, i, steps).chars().count() as u16);
+        texts.collect::<Vec<u16>>()
+    };
+    // All of them, or the current one.
+    let all_or_one = |all: u16| {
+        if all <= width.saturating_sub(least + 2) {
+            all
+        } else {
+            texts().into_iter().max().unwrap_or(0)
+        }
+    };
+    match p.render {
+        ParamRenderType::SliderHorizontal if width >= ROW_WITH_VALUE => {
+            ROW_WITH_VALUE - LABEL_WIDTH - 2
+        }
+        // Beside a knob the value alone will do.
+        ParamRenderType::SliderHorizontal if least == LABEL_WIDTH => BAR_WITH_VALUE + 2,
+        // "0.315"
+        ParamRenderType::SliderHorizontal => 5,
+        ParamRenderType::SingleSwitch => 3,
+        ParamRenderType::DoubleSwitch if is_off_on(params, p) => 5,
+        ParamRenderType::DoubleSwitch => all_or_one(texts().iter().sum::<u16>() + 7),
+        ParamRenderType::Segmented => {
+            let texts = texts();
+            all_or_one(texts.iter().sum::<u16>() + texts.len() as u16 - 1)
+        }
+        _ => match params.kind(p.param) {
+            ParamKind::Bool | ParamKind::Enum => texts().into_iter().max().unwrap_or(0),
+            _ => VALUE_WIDTH,
+        },
+    }
+}
+
+/// The two values are Off and On.
+fn is_off_on(params: &impl ParamReader, p: &ParamView) -> bool {
+    let is = |i, text| choice_text(params, p, i, 1).eq_ignore_ascii_case(text);
+    is(0, "off") && is(1, "on")
+}
+
+/// `name` in `width` columns and the colon. Returns what is left of `area`.
 fn label(
     buf: &mut Buffer,
     area: Rect,
     name: &str,
-    compact: bool,
+    width: u16,
     name_style: Style,
     style: &TuiStyle,
 ) -> Rect {
-    let width = if compact {
-        LABEL_WIDTH_COMPACT
-    } else {
-        LABEL_WIDTH
-    };
     let column = Rect {
         width: width.min(area.width),
         ..area
@@ -282,17 +337,18 @@ fn label(
 }
 
 /// A parameter on the first row of `area`: label, then text, bar, switch or
-/// segments. `compact`: beside a knob.
+/// segments. `label_width`: columns of the label, [`LABEL_WIDTH`] or more.
 pub fn render_row(
     buf: &mut Buffer,
     area: Rect,
     p: &ParamView,
     params: &impl ParamReader,
     focused: bool,
-    compact: bool,
+    label_width: u16,
     style: &TuiStyle,
 ) {
-    let (style, mark) = look(params, p, style);
+    let name = row_label(params, p, style);
+    let (style, _) = look(params, p, style);
     let style = &style;
     let area = row(area, 0);
     let mut rest = area;
@@ -301,16 +357,12 @@ pub fn render_row(
         RenderableLabelMode::Hidden | RenderableLabelMode::Nospace
     );
     if shown || focused {
-        let name = match mark {
-            Some(mark) => format!("{mark} {}", p.label),
-            None => p.label.clone(),
-        };
         let label_style = if focused {
             style.label_focus
         } else {
             style.label
         };
-        rest = label(buf, area, &name, compact, label_style, style);
+        rest = label(buf, area, &name, label_width, label_style, style);
     }
 
     let value = params.normalized(p.param).clamp(0.0, 1.0);
@@ -318,12 +370,17 @@ pub fn render_row(
         ParamRenderType::SliderHorizontal => {
             let shown = value_text(params, p);
             let value_width = VALUE_WIDTH.max(shown.chars().count() as u16);
-            let room = rest.width.saturating_sub(value_width + 3);
-            if room >= 4 {
+            let with_value = area.width >= ROW_WITH_VALUE;
+            let others = if with_value { value_width + 3 } else { 2 };
+            let room = rest.width.saturating_sub(others);
+            let is_bar = room >= BAR_MIN_WIDTH;
+            if is_bar {
                 let n = bar(buf, rest, value, room.min(BAR_WIDTH), style);
                 rest = after(rest, n + 1);
             }
-            text(buf, rest, &shown, style.value, false);
+            if with_value || !is_bar {
+                text(buf, rest, &shown, style.value, false);
+            }
         }
         ParamRenderType::SingleSwitch => {
             let on = value >= 0.5;
@@ -356,7 +413,7 @@ fn double_switch(
     style: &TuiStyle,
 ) {
     let (off, on) = (choice_text(params, p, 0, 1), choice_text(params, p, 1, 1));
-    if off.eq_ignore_ascii_case("off") && on.eq_ignore_ascii_case("on") {
+    if is_off_on(params, p) {
         let (symbol, style) = if is_on {
             ("[  ■]", style.indicator)
         } else {
@@ -400,11 +457,17 @@ pub fn render_led(buf: &mut Buffer, area: Rect, reading: &Reading, style: &TuiSt
 
 /// A read-only value on the first row of `area`: label, then text, light or
 /// bars, one beside the other. `compact`: beside a knob.
-pub fn render_value(buf: &mut Buffer, area: Rect, v: &ValueView, compact: bool, style: &TuiStyle) {
+pub fn render_value(
+    buf: &mut Buffer,
+    area: Rect,
+    v: &ValueView,
+    label_width: u16,
+    style: &TuiStyle,
+) {
     let area = row(area, 0);
     let mut rest = area;
     if v.label_mode == RenderableLabelMode::Left {
-        rest = label(buf, area, &v.label, compact, style.label, style);
+        rest = label(buf, area, &v.label, label_width, style.label, style);
     }
     let Some(reading) = &v.reading else {
         return;
@@ -503,6 +566,7 @@ pub fn render_multi_select(
     area: Rect,
     m: &MultiSelectView,
     params: &impl ParamReader,
+    label_width: u16,
     focus: RowFocus,
     style: &TuiStyle,
 ) {
@@ -510,7 +574,7 @@ pub fn render_multi_select(
         let on = params.normalized(*p) >= 0.5;
         (text.clone(), button_style(on, i, m.value.as_ref(), style))
     });
-    let rest = list_label(buf, area, &m.label, m.label_mode, focus, style);
+    let rest = list_label(buf, area, &m.label, m.label_mode, label_width, focus, style);
     parts(buf, rest, buttons.collect(), focus, style);
 }
 
@@ -521,6 +585,7 @@ pub fn render_ordered_select(
     area: Rect,
     o: &OrderedSelectView,
     order: &Order,
+    label_width: u16,
     focus: RowFocus,
     style: &TuiStyle,
 ) {
@@ -528,7 +593,7 @@ pub fn render_ordered_select(
         let color = button_style(order.is_on(c), c - 1, o.value.as_ref(), style);
         (o.choices[c].text.clone(), color)
     });
-    let rest = list_label(buf, area, &o.label, o.label_mode, focus, style);
+    let rest = list_label(buf, area, &o.label, o.label_mode, label_width, focus, style);
     parts(buf, rest, buttons.collect(), focus, style);
 }
 
@@ -550,6 +615,7 @@ pub fn render_pitch(
     area: Rect,
     p: &PitchView,
     params: &impl ParamReader,
+    label_width: u16,
     focus: RowFocus,
     style: &TuiStyle,
 ) {
@@ -558,7 +624,7 @@ pub fn render_pitch(
     } else {
         style.value
     };
-    let rest = list_label(buf, area, &p.label, p.label_mode, focus, style);
+    let rest = list_label(buf, area, &p.label, p.label_mode, label_width, focus, style);
     let texts = pitch_texts(p, params).into_iter().map(|s| (s, color));
     parts(buf, rest, texts.collect(), focus, style);
 }
@@ -570,6 +636,7 @@ fn list_label(
     area: Rect,
     name: &str,
     mode: RenderableLabelMode,
+    label_width: u16,
     focus: RowFocus,
     style: &TuiStyle,
 ) -> Rect {
@@ -582,7 +649,7 @@ fn list_label(
     } else {
         style.label
     };
-    label(buf, area, name, false, color, style)
+    label(buf, area, name, label_width, color, style)
 }
 
 /// Of a button: whether it is on, and how much of level `index` is heard.

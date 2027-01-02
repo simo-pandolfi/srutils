@@ -8,6 +8,10 @@ Development tags are pre-release tags `v0.1.0-dev.N`.
 
 ### Changed
 
+- Terminal: a label takes the free columns of its row, no more always 8 (5 beside a knob); rows one below the other stay
+  in line if they can. A horizontal slider in a narrow slot has a longer bar and no value: it is in the title of the
+  slot when it is in focus. `render_row`, `render_value`, `render_multi_select`, `render_ordered_select` and
+  `render_pitch` take the width of the label.
 - Terminal: a modulation patch (`role = "Modulation"` with `enable`) has no square, its colors tell whether it is on
   (`TuiStyle::modulation`, `modulation_off`). A `DoubleSwitch` between Off and On has no texts: `[□  ]`, `[  ■]`; one
   between two other values shows only the current one where both do not fit. Horizontal sliders are longer in narrow slots.
@@ -36,6 +40,8 @@ Development tags are pre-release tags `v0.1.0-dev.N`.
 
 ### Added
 
+- `Focus::next_part` and `prev_part`, and their keys `list_next` and `list_prev` (horizontal arrows): inside a list the
+  choices are side by side. `list_earlier` and `list_later` are Alt with the same arrows, no more PageUp and PageDown.
 - The keys (`srui::ui::edit`) skip the choices that are not shown (`ParamView::hidden_choices`), as the pointer does.
 - `srui::tui::keys`: the keys of the commands from a TOML file, with one or more keys for each command. `KeyMap` has those
   that every project has (`Command`), a project adds its own, and the user's file changes them; what is wrong there is

@@ -28,7 +28,7 @@ use crate::ui::edit::Edit;
 
 /// Names and keys of the common commands: those of srsynth, for an Italian
 /// keyboard.
-const COMMANDS: [(&str, Command, &str); 15] = [
+const COMMANDS: [(&str, Command, &str); 17] = [
     ("quit", Command::Quit, "Esc"),
     ("next_view", Command::NextView, "<"),
     ("prev_view", Command::PrevView, ">"),
@@ -58,8 +58,14 @@ const COMMANDS: [(&str, Command, &str); 15] = [
     ),
     ("param_enter", Command::Edit(Edit::Toggle), "Enter"),
     ("param_reset", Command::Edit(Edit::Reset), "0"),
-    ("list_earlier", Command::Edit(Edit::Earlier), "PageUp"),
-    ("list_later", Command::Edit(Edit::Later), "PageDown"),
+    ("list_prev", Command::PrevPart, "ArrowLeft"),
+    ("list_next", Command::NextPart, "ArrowRight"),
+    (
+        "list_earlier",
+        Command::Edit(Edit::Earlier),
+        "Alt+ArrowLeft",
+    ),
+    ("list_later", Command::Edit(Edit::Later), "Alt+ArrowRight"),
 ];
 
 /// Names of the keys in a file, and how a help line shows them. The first one
@@ -107,6 +113,9 @@ pub enum Command {
     PrevSlot,
     NextItem,
     PrevItem,
+    /// [`Focus::next_part`](crate::ui::focus::Focus::next_part).
+    NextPart,
+    PrevPart,
     Edit(Edit),
 }
 
@@ -371,6 +380,13 @@ mod tests {
         for text in ["", "Arrow", "F13", "F0", "Shift+", "ab"] {
             assert_eq!(text.parse::<Key>(), Err(()), "{text}");
         }
+        // Alt moves what the arrow alone goes through.
+        let (alone, alt) = (key("ArrowLeft"), key("Alt+ArrowLeft"));
+        assert!(
+            alt.is(&press(KeyCode::Left, KeyModifiers::ALT))
+                && !alt.is(&press(KeyCode::Left, none))
+        );
+        assert!(!alone.is(&press(KeyCode::Left, KeyModifiers::ALT)));
         let shown = ["ArrowUp", "Shift+Tab", "Ctrl+s", "Shift+Left", "F5", "ù"];
         let shown = shown.map(|text| key(text).to_string());
         assert_eq!(shown, ["↑", "Shift+Tab", "Ctrl+s", "Shift+←", "F5", "ù"]);

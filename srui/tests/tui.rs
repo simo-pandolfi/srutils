@@ -130,11 +130,11 @@ fn every_widget_is_drawn() {
     let buf = draw(&table, &view, &Focus::new(&view), 73, 11);
     let expected = [
         r"┌Rows [ A long label: 0.315 ]───────┬Cells──────────────────────────────┐",
-        r"│ A long …: 0.315                   │── Knobs ────────────── ── Bar ────│",
-        r"│ □ Level : [━━━━┃────────] 0.315   │   Level      Level        Level   │",
-        r"│ On      : [□  ]                   │   \────╮     \────╮         ░░    │",
-        r"│ On      : [□]                     │   │  □ │     │  · │         ░░    │",
-        r"│ Shape   : Sine Saw Square         │   ╰────╯     ╰────╯         ▄▄    │",
+        r"│ A long label: 0.315               │── Knobs ────────────── ── Bar ────│",
+        r"│ □ Level     : [━━━┃───────] 0.315 │   Level      Level        Level   │",
+        r"│ On          : [□  ]               │   \────╮     \────╮         ░░    │",
+        r"│ On          : [□]                 │   │  □ │     │  · │         ░░    │",
+        r"│ Shape       : Sine Saw Square     │   ╰────╯     ╰────╯         ▄▄    │",
         r"│───────────────────────────────────│   0.315      0.315          ██    │",
         r"│────────────── More ───────────────│                           0.315   │",
         r"│ <mine 34x2>                       │                                   │",
@@ -303,6 +303,46 @@ fn the_choices_have_the_texts_of_the_layout() {
     // Also in the title, for the parameter in focus.
     assert_eq!(screen.matches("/|").count(), 3, "{screen}");
     assert!(screen.contains("Off [■  ] Go"), "{screen}");
+}
+
+/// In a narrow slot a slider has no value, and the labels take the room that the
+/// widgets leave: together one below the other, alone if only one of them can.
+#[test]
+fn the_labels_take_the_free_columns() {
+    let table = NiceParamTable::new(root()).unwrap();
+    let view = view_of(
+        &table,
+        r#"
+        [[slots]]
+        name = "a"
+        title = "A"
+        items = [
+            { type = "Param", param = "voice.level", label = "VCF Cutoff", render = "SliderHorizontal" },
+            { type = "Param", param = "voice.level", label = "Osc", render = "SliderHorizontal" },
+            { type = "EmptyLine" },
+            { type = "Param", param = "voice.level", label = "Osc", render = "SliderHorizontal" },
+            { type = "EmptyLine" },
+            { type = "Param", param = "voice.shape", label = "Shape", render = "Segmented" },
+            { type = "Param", param = "voice.on", label = "A longer label", render = "DoubleSwitch" },
+        ]
+        [[views]]
+        name = "Main"
+        slots = ["a"]
+        "#,
+    );
+    let screen = lines(&draw(&table, &view, &Focus::new(&view), 28, 9));
+    let expected = [
+        "┌A [ VCF Cutoff: 0.315 ]───┐",
+        "│ VCF Cutoff: [━━━┃───────]│",
+        "│ Osc       : [━━━┃───────]│",
+        "│                          │",
+        "│ Osc     : [━━━━┃────────]│",
+        "│                          │",
+        "│ Shape   : Sine Saw Square│",
+        "│ A longer label: [□  ]    │",
+        "└──────────────────────────┘",
+    ];
+    assert_eq!(screen, expected, "\n{}\n", screen.join("\n"));
 }
 
 /// Only the current text where both do not fit.
@@ -753,7 +793,14 @@ fn a_list_is_entered_and_left() {
     assert!(params.mix.b.value() && params.mix.a.value());
     focus.next_item();
     assert_eq!((focus.part(), focus.current()), (Some(0), list));
+    focus.prev_part();
+    assert_eq!(focus.part(), Some(1));
+    focus.next_part();
+    assert_eq!(focus.part(), Some(0));
     assert!(focus.leave());
+    assert_eq!((focus.part(), focus.current()), (None, list));
+    // The horizontal arrows are only for the inside.
+    focus.next_part();
     assert_eq!((focus.part(), focus.current()), (None, list));
     press(&mut focus, Edit::Reset);
     assert!(!params.mix.a.value());
