@@ -210,6 +210,51 @@ fn lists_and_buttons() {
     assert_eq!(*params.written.borrow(), [0.75, 1.0]);
 }
 
+/// With the Shift a knob moves by a tenth, wherever the value is; without it
+/// again, it has to reach the value.
+#[test]
+fn the_shift_is_for_fine_changes() {
+    let params = Params::new();
+    let shift = "[shift]\nchannel = 10\ncc = 19\n";
+    let mut input = bind(&params, &format!("{shift}{FOUR}"));
+    let pad = |value| CcMessage {
+        channel: 10,
+        ..message(19, value)
+    };
+    let near = |a: f32, b: f32| assert!((a - b).abs() < 1e-5, "{a} {b}");
+    let value = || params.values.borrow()[0];
+
+    // The first position only tells where the knob is.
+    assert!(!input.frame(&params, [pad(127), message(70, 10)]));
+    assert!(input.frame(&params, [message(70, 11)]));
+    params.apply();
+    near(value(), 0.5 + 0.1 / 127.0);
+    // Several turns, before the values arrive: none is lost.
+    for position in 12..=31 {
+        assert!(input.frame(&params, [message(70, position)]));
+    }
+    params.apply();
+    near(value(), 0.5 + 2.1 / 127.0);
+
+    // Released: the knob is far from the value.
+    assert!(!input.frame(&params, [pad(0), message(70, 32)]));
+    assert!(!input.frame(&params, [message(70, 50)]));
+    assert!(input.frame(&params, [message(70, 66)]));
+    params.apply();
+    near(value(), 66.0 / 127.0);
+
+    // The same number on another channel is not the Shift; a list goes on as
+    // without it.
+    assert!(!input.frame(&params, [message(19, 127)]));
+    assert!(input.frame(&params, [message(70, 70)]));
+    params.apply();
+    near(value(), 70.0 / 127.0);
+    assert!(!input.frame(&params, [pad(127), message(72, 64)]));
+    assert!(input.frame(&params, [message(72, 127)]));
+    params.apply();
+    assert_eq!(params.values.borrow()[2], 1.0);
+}
+
 #[test]
 fn the_most_precise_binding_wins() {
     let params = Params::new();
@@ -266,6 +311,12 @@ fn wrong_files_are_refused() {
     assert!(matches!(error(&cc("cc = 128")), CcMapError::Cc { .. }));
     let twice = cc("cc = 1").repeat(2);
     assert!(matches!(error(&twice), CcMapError::Twice { .. }));
+
+    let same = error(&format!("[shift]\ncc = 1\n{}", cc("cc = 1")));
+    assert!(matches!(same, CcMapError::Twice { .. }));
+    let channel = error("[shift]\ncc = 1\nchannel = 0");
+    assert!(matches!(channel, CcMapError::Channel { .. }));
+    assert!(matches!(error("[shift]\ncc = 128"), CcMapError::Cc { .. }));
 
     assert_eq!(CcMap::from_toml("").unwrap(), CcMap::default());
     let map = CcMap::from_toml("[[cc]]\ncc = 1\nparam = \"a.none\"").unwrap();

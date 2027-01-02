@@ -10,10 +10,14 @@
 //! nothing until it reaches the value or passes over it; from then on the
 //! parameter follows it, until something else moves the parameter. A bool needs
 //! none: it follows the button at once.
+//!
+//! With the Shift of the map held, a knob adds a tenth of its turn to the value,
+//! wherever it is; afterwards it has to reach the value again. A list has no
+//! values in between: for it the Shift does nothing.
 
 use srparams::{ParamKind, ParamReader, ParamRef, ParamWriter};
 
-use crate::map::CcBinding;
+use crate::map::{CcBinding, CcShift};
 
 /// How close to the value a knob takes it over, as a part of its travel
 /// (srsynth's `takeover_threshold`).
@@ -22,6 +26,10 @@ const TAKEOVER: f32 = 0.03;
 /// How far a parameter may be from the value written and still be there: a
 /// float with a step rounds it.
 const SAME: f32 = 0.002;
+
+/// What a knob adds with the Shift, of its turn: a tenth of a semitone for a
+/// frequency with a semitone for each of the 128 positions.
+const FINE: f32 = 0.1;
 
 /// A control change received.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,9 +44,24 @@ pub struct CcMessage<'a> {
     pub value: u8,
 }
 
+impl CcMessage<'_> {
+    /// Whether it comes from there; `None` is any.
+    fn is(&self, device: &Option<String>, channel: Option<u8>, cc: u8) -> bool {
+        cc == self.cc
+            && channel.is_none_or(|c| c == self.channel)
+            && match (device, self.device) {
+                (Some(wanted), Some(device)) => wanted == device,
+                _ => true,
+            }
+    }
+}
+
 /// The bindings and the state of their knobs.
 #[derive(Debug, Default)]
 pub struct CcInput {
+    shift: Option<CcShift>,
+    /// The Shift is held.
+    is_fine: bool,
     knobs: Vec<Knob>,
 }
 
@@ -54,6 +77,8 @@ struct Knob {
     follows: Option<Follows>,
     /// To be written at the end of the frame.
     pending: Option<f32>,
+    /// Moved with the Shift: the knob is no longer where the value is.
+    was_fine: bool,
 }
 
 /// The audio thread applies a value some time after it is written: until then
@@ -66,6 +91,13 @@ struct Follows {
 }
 
 impl CcInput {
+    pub(crate) fn new(shift: Option<CcShift>) -> Self {
+        Self {
+            shift,
+            ..Self::default()
+        }
+    }
+
     pub(crate) fn push(&mut self, binding: &CcBinding, param: ParamRef) {
         self.knobs.push(Knob {
             device: binding.device.clone(),
@@ -75,6 +107,7 @@ impl CcInput {
             position: None,
             follows: None,
             pending: None,
+            was_fine: false,
         });
     }
 
@@ -96,8 +129,14 @@ impl CcInput {
             knob.settle(params.normalized(knob.param));
         }
         for message in messages {
+            let shift = self.shift.as_ref();
+            if shift.is_some_and(|s| message.is(&s.device, s.channel, s.cc)) {
+                self.is_fine = message.value > 0;
+                continue;
+            }
+            let fine = self.is_fine;
             if let Some(knob) = self.find(&message) {
-                knob.turn(params, f32::from(message.value.min(127)) / 127.0);
+                knob.turn(params, f32::from(message.value.min(127)) / 127.0, fine);
             }
         }
         let mut written = false;
@@ -110,14 +149,7 @@ impl CcInput {
     /// The binding of a message: one that names the device comes before one for
     /// any device, then one that names the channel.
     fn find(&mut self, message: &CcMessage) -> Option<&mut Knob> {
-        let matches = |knob: &&mut Knob| {
-            knob.cc == message.cc
-                && knob.channel.is_none_or(|c| c == message.channel)
-                && match (&knob.device, message.device) {
-                    (Some(wanted), Some(device)) => wanted == device,
-                    _ => true,
-                }
-        };
+        let matches = |knob: &&mut Knob| message.is(&knob.device, knob.channel, knob.cc);
         // The first of the equal ones, in the order of the file.
         self.knobs
             .iter_mut()
@@ -143,22 +175,32 @@ impl Knob {
         });
     }
 
-    fn turn(&mut self, params: &impl ParamReader, position: f32) {
+    fn turn(&mut self, params: &impl ParamReader, position: f32, fine: bool) {
         let before = self.position.replace(position);
         if params.kind(self.param) == ParamKind::Bool {
             self.pending = Some(position.round());
             return;
         }
-        if self.follows.is_none() && self.pending.is_none() {
-            let value = params.normalized(self.param);
+        let steps = params.step_count(self.param);
+        // Where the parameter is, or will be.
+        let written = self.pending.or(self.follows.map(|f| f.written));
+        let value = written.unwrap_or_else(|| params.normalized(self.param));
+        if fine && steps.is_none() {
+            if let Some(before) = before {
+                self.pending = Some((value + (position - before) * FINE).clamp(0.0, 1.0));
+                self.was_fine = true;
+            }
+            return;
+        }
+        if written.is_none() || self.was_fine {
             // Half a step: a value of a list is as wide as that.
-            let steps = params.step_count(self.param);
             let near = steps.map_or(TAKEOVER, |n| TAKEOVER.max(0.5 / n.max(1) as f32));
             let passed = before.is_some_and(|b| (b - value) * (position - value) <= 0.0);
             if (position - value).abs() > near && !passed {
                 return;
             }
         }
+        self.was_fine = false;
         self.pending = Some(position);
     }
 

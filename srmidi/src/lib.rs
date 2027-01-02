@@ -25,5 +25,5 @@ pub mod message;
 pub mod ports;
 
 pub use input::{CcInput, CcMessage};
-pub use map::{CcBinding, CcMap, CcMapError};
+pub use map::{CcBinding, CcMap, CcMapError, CcShift};
 pub use message::Message;

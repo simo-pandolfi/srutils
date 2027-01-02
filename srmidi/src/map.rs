@@ -19,6 +19,16 @@
 //! assert_eq!(map.bindings().len(), 1);
 //! ```
 //!
+//! A pad or a pedal can be the Shift of the controllers: while it is held, a knob
+//! moves its parameter by a tenth of its turn, without a jump.
+//!
+//! ```toml
+//! [shift]
+//! device = "LPD8 mk2"         # optional, as the channel
+//! channel = 10
+//! cc = 19
+//! ```
+//!
 //! Channels are counted from 1, as controllers and DAWs show them (srsynth's
 //! file counts from 0).
 
@@ -43,9 +53,20 @@ pub struct CcBinding {
     pub param: String,
 }
 
+/// The control change that is the Shift of the controllers: held over 0.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CcShift {
+    /// As in [`CcBinding`].
+    pub device: Option<String>,
+    pub channel: Option<u8>,
+    pub cc: u8,
+}
+
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct File {
+    shift: Option<CcShift>,
     #[serde(default)]
     cc: Vec<CcBinding>,
 }
@@ -53,6 +74,7 @@ struct File {
 /// The controller map; [`CcMap::default`] has no bindings.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CcMap {
+    shift: Option<CcShift>,
     bindings: Vec<CcBinding>,
 }
 
@@ -93,6 +115,27 @@ impl CcMap {
     pub fn from_toml(text: &str) -> Result<Self, CcMapError> {
         let file: File = toml::from_str(text).map_err(|e| CcMapError::Toml(e.to_string()))?;
         let bindings = file.cc;
+        if let Some(shift) = &file.shift {
+            let param = "shift".to_string();
+            if let Some(channel) = shift.channel.filter(|c| !(1..=16).contains(c)) {
+                return Err(CcMapError::Channel { param, channel });
+            }
+            if shift.cc > 127 {
+                return Err(CcMapError::Cc {
+                    param,
+                    cc: shift.cc,
+                });
+            }
+            let same = |b: &&CcBinding| {
+                (&b.device, b.channel, b.cc) == (&shift.device, shift.channel, shift.cc)
+            };
+            if let Some(b) = bindings.iter().find(same) {
+                return Err(CcMapError::Twice {
+                    first: param,
+                    second: b.param.clone(),
+                });
+            }
+        }
         for (i, b) in bindings.iter().enumerate() {
             let param = b.param.clone();
             if let Some(channel) = b.channel.filter(|c| !(1..=16).contains(c)) {
@@ -109,17 +152,24 @@ impl CcMap {
                 });
             }
         }
-        Ok(Self { bindings })
+        Ok(Self {
+            shift: file.shift,
+            bindings,
+        })
     }
 
     pub fn bindings(&self) -> &[CcBinding] {
         &self.bindings
     }
 
+    pub fn shift(&self) -> Option<&CcShift> {
+        self.shift.as_ref()
+    }
+
     /// Binds the map to the parameters. A binding whose parameter does not
     /// exist is left out: its id is in the second value.
     pub fn bind(&self, params: &impl ParamReader) -> (CcInput, Vec<String>) {
-        let mut input = CcInput::default();
+        let mut input = CcInput::new(self.shift.clone());
         let mut unknown = Vec::new();
         for binding in &self.bindings {
             let key = binding.param.parse::<ParamKey>().ok();

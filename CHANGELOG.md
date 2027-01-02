@@ -40,6 +40,8 @@ Development tags are pre-release tags `v0.1.0-dev.N`.
 
 ### Added
 
+- `srmidi`: `[shift]` in the map, a pad or a pedal that is the Shift of the controllers: while it is held a knob moves
+  its parameter by a tenth of its turn (`CcShift`).
 - `Focus::next_part` and `prev_part`, and their keys `list_next` and `list_prev` (horizontal arrows): inside a list the
   choices are side by side. `list_earlier` and `list_later` are Alt with the same arrows, no more PageUp and PageDown.
 - The keys (`srui::ui::edit`) skip the choices that are not shown (`ParamView::hidden_choices`), as the pointer does.
